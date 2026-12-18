@@ -1,19 +1,27 @@
 (function () {
     'use strict';
 
-    // ====== НАСТРОЙКИ ИСТОЧНИКА (подставьте свой сайт и CSS-селекторы) ======
-    // Сайты добавляются прямо в Lampa (меню 18+ → «Добавить сайт») и хранятся в памяти приложения
+    // Сайты добавляются в Lampa: меню 18+ → «Добавить сайт» — и хранятся в памяти приложения
     var SOURCES = [];
-    var DEFAULTS = [];
     function loadSources() {
-        var raw = Lampa.Storage.get('xxx_sources', '');
-        try { SOURCES = raw ? (JSON.parse(raw) || []) : DEFAULTS.slice(); }
-        catch (e) { SOURCES = DEFAULTS.slice(); }
-        if (!raw) saveSources();
+        try { SOURCES = JSON.parse(Lampa.Storage.get('xxx_sources', '[]')) || []; }
+        catch (e) { SOURCES = []; }
     }
     function saveSources() { Lampa.Storage.set('xxx_sources', JSON.stringify(SOURCES)); }
     var SOURCE = {};
     var MENU_NAME = '18+';
+
+    // Запасные шаблоны поиска, если форма поиска на сайте не найдена
+    var SEARCH_GUESS = [
+        '/search/{query}/{page}/',
+        '/search/{query}/page/{page}/',
+        '/search/{query}?page={page}',
+        '/search?q={query}&page={page}',
+        '/search/?q={query}&page={page}',
+        '/search?search={query}&page={page}',
+        '/video/search?search={query}&page={page}',
+        '/?s={query}&page={page}'
+    ];
 
     function abs(u) {
         if (!u) return '';
@@ -27,7 +35,24 @@
         net.native(url, ok, fail, false, { dataType: 'text' });
     }
 
-    // Автоматический режим: любая ссылка с картинкой внутри считается карточкой видео
+    // Из ссылки на раздел делает шаблон пути с {page}
+    function makeTpl(link) {
+        var u = new URL(link);
+        var path = u.pathname + u.search;
+        if (path.indexOf('{page}') < 0) {
+            if (/([?&]page=)\d+/.test(path)) path = path.replace(/([?&]page=)\d+/, '$1{page}');
+            else if (/\/\d+\/?(\?|$)/.test(path)) path = path.replace(/\/\d+(\/?)(\?|$)/, '/{page}$1$2');
+            else path += (path.indexOf('?') < 0 ? '?' : '&') + 'page={page}';
+        }
+        return path;
+    }
+
+    // Ссылка похожа на раздел/категорию, а не на видео
+    function looksList(url) {
+        return /\/(categor|category|tags?|channels?|pornstars?|models?|genres?|niches?|collections?|search|playlists?|studios?|sites?)(\/|\?|$|-)/i.test(url);
+    }
+
+    // Любая ссылка с картинкой внутри считается карточкой
     function autoParse(doc) {
         var res = [], seen = {};
         doc.querySelectorAll('a[href]').forEach(function (a) {
@@ -35,7 +60,7 @@
             if (!i) return;
             var href = abs(a.getAttribute('href'));
             if (seen[href] || href.indexOf(SOURCE.base) !== 0) return;
-            var title = (a.getAttribute('title') || i.getAttribute('alt') || a.textContent || '').trim();
+            var title = (a.getAttribute('title') || i.getAttribute('alt') || a.textContent || '').replace(/\s+/g, ' ').trim();
             if (title.length < 3) return;
             seen[href] = 1;
             res.push({
@@ -49,51 +74,144 @@
 
     function parseList(html) {
         var doc = new DOMParser().parseFromString(html, 'text/html');
-        if (!SOURCE.item) return autoParse(doc);
-        var res = [];
-        doc.querySelectorAll(SOURCE.item).forEach(function (el) {
-            var a = el.querySelector(SOURCE.link);
-            var t = el.querySelector(SOURCE.title);
-            var i = el.querySelector(SOURCE.img);
-            if (!a) return;
-            res.push({
-                url: abs(a.getAttribute('href')),
-                title: (t ? t.textContent : a.getAttribute('title') || '').trim(),
-                img: i ? abs(i.getAttribute('data-src') || i.getAttribute('src')) : ''
-            });
-        });
-        return res;
+        return autoParse(doc);
     }
 
-    // Ищет прямые ссылки mp4/m3u8 на странице видео
+    // Прямые ссылки mp4/m3u8 на странице видео
     function parseVideo(html) {
         html = html.replace(/\\\//g, '/').replace(/\\u002F/gi, '/').replace(/&amp;/g, '&');
         var m = html.match(/https?:[^"'\s\\]+\.(?:m3u8|mp4)[^"'\s\\]*/g) || [];
         var seen = {}, out = [];
         m.forEach(function (u) {
-            u = u.replace(/\\\//g, '/');
             if (!seen[u]) { seen[u] = 1; out.push(u); }
         });
-        return out;
+        var good = out.filter(function (u) { return !/(preview|thumb|trailer|teaser|sprite)/i.test(u); });
+        return good.length ? good : out;
+    }
+
+    // Разделы сайта из меню главной страницы
+    function parseCategories(html) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var re = /(categor|tags?\/|channels?|genres?|niches?|pornstars?|models?|collections?|sites?\/|porn\/)/i;
+        var bad = /(login|register|signup|sign-up|join|contact|dmca|2257|terms|privacy|about|premium|upload|javascript|mailto)/i;
+        var seen = {}, out = [];
+        doc.querySelectorAll('a[href]').forEach(function (a) {
+            var href = a.getAttribute('href') || '';
+            if (!href || href[0] === '#') return;
+            var full = abs(href);
+            if (full.indexOf(SOURCE.base) !== 0 || bad.test(full)) return;
+            var path = full.slice(SOURCE.base.length);
+            if (path.length < 2 || seen[full]) return;
+            var text = (a.textContent || a.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+            if (text.length < 2 || text.length > 40) return;
+            var inNav = a.closest && a.closest('nav, header, .menu, .nav, .categories, .tags, ul[class*=nav], ul[class*=menu]');
+            if (!(re.test(path) || inNav)) return;
+            seen[full] = 1;
+            out.push({ title: text, url: full });
+        });
+        return out.slice(0, 200);
+    }
+
+    // Форма поиска на странице → шаблон пути поиска
+    function detectSearch(html, base) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var forms = doc.querySelectorAll('form');
+        for (var i = 0; i < forms.length; i++) {
+            var f = forms[i];
+            if ((f.getAttribute('method') || 'get').toLowerCase() !== 'get') continue;
+            var inp = f.querySelector('input[type=search], input[name=q], input[name=search], input[name=s], input[name=k], input[name=query], input[name=keyword], input[name=text]');
+            if (!inp || !inp.getAttribute('name')) continue;
+            var u;
+            try { u = new URL(f.getAttribute('action') || '/', base); } catch (e) { continue; }
+            var path = u.pathname + (u.search || '');
+            path += (path.indexOf('?') < 0 ? '?' : '&') + inp.getAttribute('name') + '={query}&page={page}';
+            return path;
+        }
+        return '';
+    }
+
+    // Подбор рабочего шаблона поиска перебором
+    function findSearch(query, cb) {
+        var listUrl = SOURCE.base + SOURCE.list.replace('{page}', 1);
+        var sig = '';
+        var cands = SEARCH_GUESS.slice();
+        function tryNext(i) {
+            if (i >= cands.length) return cb('');
+            var url = SOURCE.base + cands[i].replace('{query}', encodeURIComponent(query)).replace('{page}', 1);
+            get(url, function (h) {
+                var it = parseList(h);
+                if (it.length >= 4 && it[0].url !== sig) cb(cands[i]);
+                else tryNext(i + 1);
+            }, function () { tryNext(i + 1); });
+        }
+        get(listUrl, function (h) {
+            var first = parseList(h)[0];
+            sig = first ? first.url : '';
+            var det = detectSearch(h, SOURCE.base);
+            if (det) cands.unshift(det);
+            tryNext(0);
+        }, function () { tryNext(0); });
+    }
+
+    function open(opts) {
+        opts = opts || {};
+        Lampa.Activity.push({
+            url: '',
+            title: opts.title || (SOURCE.name + (opts.query ? ': ' + opts.query : '')),
+            source: SOURCES.indexOf(SOURCE),
+            component: 'xxx_plugin',
+            query: opts.query || '',
+            tpl: opts.tpl || '',
+            page: 1
+        });
+    }
+
+    function openList(it) {
+        open({ tpl: makeTpl(it.url), title: it.title });
+    }
+
+    function streamTitle(u) {
+        var q = (u.match(/(\d{3,4})p/i) || [])[1];
+        return (q ? q + 'p · ' : '') + (/\.m3u8/i.test(u) ? 'HLS' : 'MP4');
+    }
+
+    // HLS (m3u8) вперёд, внутри группы — по убыванию качества
+    function sortStreams(list) {
+        function q(u) { return parseInt((u.match(/(\d{3,4})p/i) || [0, 0])[1], 10) || 0; }
+        function h(u) { return /\.m3u8/i.test(u) ? 1 : 0; }
+        return list.slice().sort(function (x, y) { return (h(y) - h(x)) || (q(y) - q(x)); });
+    }
+
+    function canExternal() {
+        return typeof Lampa.Platform !== 'undefined' && Lampa.Platform.is('android') &&
+            typeof Lampa.Android !== 'undefined' && Lampa.Android.openPlayer;
     }
 
     function play(item) {
+        if (looksList(item.url)) return openList(item);
         Lampa.Noty.show('Загрузка...');
         get(item.url, function (html) {
             var links = parseVideo(html);
-            if (!links.length) return Lampa.Noty.show('Видео не найдено');
-            if (links.length === 1) {
-                Lampa.Player.play({ url: links[0], title: item.title });
-            } else {
-                Lampa.Select.show({
-                    title: 'Качество',
-                    items: links.map(function (u, n) { return { title: 'Поток ' + (n + 1), url: u }; }),
-                    onSelect: function (a) {
-                        Lampa.Player.play({ url: a.url, title: item.title });
-                    },
-                    onBack: function () { Lampa.Controller.toggle('xxx_content'); }
-                });
+            if (!links.length) {
+                // не видео — возможно, это раздел со списком
+                if (parseList(html).length >= 4) return openList(item);
+                return Lampa.Noty.show('Видео не найдено');
             }
+            links = sortStreams(links);
+            if (links.length === 1 && !canExternal()) {
+                return Lampa.Player.play({ url: links[0], title: item.title });
+            }
+            var items = links.map(function (u) { return { title: streamTitle(u), url: u }; });
+            if (canExternal()) items.push({ title: 'Открыть во внешнем плеере', ext: true, url: links[0] });
+            Lampa.Select.show({
+                title: 'Поток (если ошибка 403 — выберите другой)',
+                items: items,
+                onSelect: function (a) {
+                    if (a.ext) Lampa.Android.openPlayer(a.url, { title: item.title });
+                    else Lampa.Player.play({ url: a.url, title: item.title });
+                },
+                onBack: function () { Lampa.Controller.toggle('xxx_content'); }
+            });
         }, function () { Lampa.Noty.show('Ошибка сети'); });
     }
 
@@ -101,7 +219,8 @@
         var scroll = new Lampa.Scroll({ mask: true, over: true, step: 250 });
         var html = $('<div></div>');
         var body = $('<div class="category-full"></div>');
-        var page = 1, loading = false, last, total = 0;
+        var page = 1, loading = false, done = false, last, total = 0, seen = {};
+        var self = this;
 
         this.create = function () {
             SOURCE = SOURCES[object.source || 0];
@@ -112,30 +231,52 @@
             return this.render();
         };
 
-        this.load = function () {
-            if (loading) return;
-            loading = true;
-            var useSearch = object.query && SOURCE.search;
-            if (object.query && !SOURCE.search) Lampa.Noty.show('Поиск для сайта не найден, показан общий список');
-            var path = useSearch
-                ? SOURCE.search.replace('{query}', encodeURIComponent(object.query))
-                : SOURCE.list;
-            var url = SOURCE.base + path.replace('{page}', page);
-            var self = this;
+        function go(tpl) {
+            var url = SOURCE.base + tpl
+                .replace('{query}', encodeURIComponent(object.query || ''))
+                .replace('{page}', page);
             get(url, function (h) {
-                var items = parseList(h);
-                items.forEach(function (it) { self.card(it); });
+                var items = parseList(h).filter(function (it) { return !seen[it.url]; });
+                loading = false;
+                if (!items.length) {
+                    done = true;
+                    if (page === 1) Lampa.Noty.show('Ничего не найдено');
+                    return;
+                }
+                items.forEach(function (it) { seen[it.url] = 1; self.card(it); });
                 total += items.length;
                 page++;
-                loading = false;
                 if (page === 2) {
                     self.start();
-                    Lampa.Controller.enable('xxx_content');
+                } else if (Lampa.Controller.enabled().name === 'xxx_content') {
+                    Lampa.Controller.collectionSet(scroll.render());
+                    Lampa.Controller.collectionFocus(last || false, scroll.render());
                 }
             }, function () {
                 loading = false;
-                Lampa.Noty.show('Не удалось загрузить список');
+                Lampa.Noty.show('Не удалось загрузить страницу');
             });
+        }
+
+        this.load = function () {
+            if (loading || done) return;
+            loading = true;
+            if (object.tpl) return go(object.tpl);
+            if (object.query) {
+                if (SOURCE.search) return go(SOURCE.search);
+                Lampa.Noty.show('Ищу способ поиска на сайте...');
+                return findSearch(object.query, function (t) {
+                    if (t) {
+                        SOURCE.search = t;
+                        saveSources();
+                        go(t);
+                    } else {
+                        loading = false;
+                        Lampa.Noty.show('Поиск на этом сайте не удалось подключить');
+                    }
+                });
+            }
+            go(SOURCE.list);
         };
 
         this.card = function (it) {
@@ -145,13 +286,10 @@
             card.on('hover:focus', function () {
                 last = card[0];
                 scroll.update(card, true);
-                if (body.children().index(card) >= total - 4) loadMore();
+                if (body.children().index(card) >= total - 4) self.load();
             }).on('hover:enter', function () { play(it); });
             body.append(card);
         };
-
-        var self = this;
-        function loadMore() { self.load(); }
 
         this.start = function () {
             Lampa.Controller.add('xxx_content', {
@@ -168,7 +306,10 @@
                     if (Navigator.canmove('up')) Navigator.move('up');
                     else Lampa.Controller.toggle('head');
                 },
-                down: function () { if (Navigator.canmove('down')) Navigator.move('down'); },
+                down: function () {
+                    if (Navigator.canmove('down')) Navigator.move('down');
+                    else self.load();
+                },
                 back: function () { Lampa.Activity.backward(); }
             });
             Lampa.Controller.toggle('xxx_content');
@@ -182,17 +323,6 @@
             html.remove();
             body.remove();
         };
-    }
-
-    function open(query) {
-        Lampa.Activity.push({
-            url: '',
-            title: SOURCE.name + (query ? ': ' + query : ''),
-            source: SOURCES.indexOf(SOURCE),
-            component: 'xxx_plugin',
-            query: query || '',
-            page: 1
-        });
     }
 
     function gate(cb) {
@@ -219,46 +349,55 @@
         });
     }
 
-    // Ищет форму поиска на странице и строит шаблон пути поиска
-    function detectSearch(html, base) {
-        var doc = new DOMParser().parseFromString(html, 'text/html');
-        var forms = doc.querySelectorAll('form');
-        for (var i = 0; i < forms.length; i++) {
-            var f = forms[i];
-            if ((f.getAttribute('method') || 'get').toLowerCase() !== 'get') continue;
-            var inp = f.querySelector('input[type=search], input[name=q], input[name=search], input[name=s], input[name=k], input[name=query], input[name=keyword], input[name=text]');
-            if (!inp || !inp.getAttribute('name')) continue;
-            var u;
-            try { u = new URL(f.getAttribute('action') || '/', base); } catch (e) { continue; }
-            var path = u.pathname + (u.search || '');
-            path += (path.indexOf('?') < 0 ? '?' : '&') + inp.getAttribute('name') + '={query}&page={page}';
-            return path;
-        }
-        return '';
-    }
-
     // Добавление сайта по одной ссылке
     function addSite() {
         ask('Ссылка на сайт или раздел', 'https://', function (link) {
             var u;
             try { u = new URL(link); } catch (e) { return Lampa.Noty.show('Неверная ссылка'); }
-            var base = u.origin, path = u.pathname + u.search;
-            if (path.indexOf('{page}') < 0) {
-                if (/([?&]page=)\d+/.test(path)) path = path.replace(/([?&]page=)\d+/, '$1{page}');
-                else if (/\/\d+\/?(\?|$)/.test(path)) path = path.replace(/\/\d+(\/?)(\?|$)/, '/{page}$1$2');
-                else path += (path.indexOf('?') < 0 ? '?' : '&') + 'page={page}';
-            }
+            var base = u.origin, path = makeTpl(link);
             function finish(search) {
                 SOURCES.push({
                     name: u.hostname.replace(/^www\./, ''),
                     base: base, list: path, search: search
                 });
                 saveSources();
-                Lampa.Noty.show(search ? 'Сайт добавлен' : 'Сайт добавлен, поиск не найден');
+                Lampa.Noty.show('Сайт добавлен');
                 showSites();
             }
             Lampa.Noty.show('Проверка сайта...');
             get(link, function (h) { finish(detectSearch(h, base)); }, function () { finish(''); });
+        });
+    }
+
+    function showCategories() {
+        Lampa.Noty.show('Загрузка разделов...');
+        get(SOURCE.base + '/', function (h) {
+            var cats = parseCategories(h);
+            if (!cats.length) return Lampa.Noty.show('Разделы не найдены');
+            Lampa.Select.show({
+                title: 'Разделы: ' + SOURCE.name,
+                items: cats.map(function (c) { return { title: c.title, url: c.url }; }),
+                onSelect: function (a) { openList({ url: a.url, title: a.title }); },
+                onBack: showSiteMenu
+            });
+        }, function () { Lampa.Noty.show('Ошибка сети'); });
+    }
+
+    function showSiteMenu() {
+        Lampa.Select.show({
+            title: SOURCE.name,
+            items: [
+                { title: 'Главная', k: 'home' },
+                { title: 'Поиск', k: 'search' },
+                { title: 'Категории и разделы', k: 'cats' }
+            ],
+            onSelect: function (a) {
+                if (a.k === 'home') open({});
+                else if (a.k === 'cats') showCategories();
+                else Lampa.Input.edit({ title: 'Поиск по сайту', value: '', free: true, nosave: true },
+                    function (q) { if (q) open({ query: q }); });
+            },
+            onBack: showSites
         });
     }
 
@@ -273,8 +412,7 @@
                 if (a.add) return addSite();
                 if (a.del) return delSite();
                 SOURCE = SOURCES[a.n];
-                Lampa.Input.edit({ title: 'Поиск (пусто — все)', value: '', free: true, nosave: true },
-                    function (q) { open(q); });
+                showSiteMenu();
             },
             onBack: function () { Lampa.Controller.toggle('menu'); }
         });
@@ -297,9 +435,7 @@
         var btn = $('<li class="menu__item selector"><div class="menu__ico">' +
             '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="10"/></svg>' +
             '</div><div class="menu__text">' + MENU_NAME + '</div></li>');
-        btn.on('hover:enter', function () {
-            gate(showSites);
-        });
+        btn.on('hover:enter', function () { gate(showSites); });
         $('.menu .menu__list').eq(0).append(btn);
     }
 
