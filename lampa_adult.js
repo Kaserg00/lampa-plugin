@@ -215,6 +215,40 @@
         }, function () { Lampa.Noty.show('Ошибка сети'); });
     }
 
+    // Ищет ссылку «следующая страница» в самой разметке сайта
+    function parseNext(html, cur, num) {
+        var doc = new DOMParser().parseFromString(html, 'text/html');
+        var n = null;
+        var el = doc.querySelector('link[rel=next], a[rel=next]');
+        if (el && el.getAttribute('href')) n = el.getAttribute('href');
+        if (!n) {
+            var all = doc.querySelectorAll('a[href]');
+            for (var i = 0; i < all.length; i++) {
+                var a = all[i];
+                var txt = (a.textContent || '').replace(/\s+/g, ' ').trim();
+                var lab = ((a.getAttribute('aria-label') || '') + ' ' + (a.getAttribute('title') || '') + ' ' +
+                    (a.getAttribute('class') || '')).toLowerCase();
+                if (/^(next|след|далее|вперед|вперёд|»|›|→|>)/i.test(txt) || /(^|[\s_-])next([\s_-]|$)|следующ/.test(lab)) {
+                    n = a.getAttribute('href');
+                    if (n && n !== '#') break;
+                    n = null;
+                }
+            }
+        }
+        if (!n) {
+            var nums = doc.querySelectorAll('[class*=pagin] a, [class*=pager] a, .page-numbers a');
+            for (var j = 0; j < nums.length; j++) {
+                if ((nums[j].textContent || '').trim() === String(num + 1)) { n = nums[j].getAttribute('href'); break; }
+            }
+        }
+        if (!n || n === '#' || n.indexOf('javascript') === 0) return null;
+        try {
+            var full = new URL(n, cur).href;
+            if (full === cur || full.indexOf(SOURCE.base) !== 0) return null;
+            return full;
+        } catch (e) { return null; }
+    }
+
     function Component(object) {
         var scroll = new Lampa.Scroll({ mask: true, over: true, step: 250 });
         var html = $('<div></div>');
@@ -231,10 +265,30 @@
             return this.render();
         };
 
-        function go(tpl) {
-            var url = SOURCE.base + tpl
+        var nextUrl = null, curTpl = '';
+
+        function tplUrl(tpl, n) {
+            return SOURCE.base + tpl
                 .replace('{query}', encodeURIComponent(object.query || ''))
-                .replace('{page}', page);
+                .replace('{page}', n);
+        }
+
+        function refresh() {
+            var ok = true;
+            try {
+                var act = Lampa.Activity.active();
+                ok = !act || act.component === 'xxx_plugin';
+            } catch (e) {}
+            if (ok) {
+                Lampa.Controller.collectionSet(scroll.render());
+                Lampa.Controller.collectionFocus(last || false, scroll.render());
+            }
+        }
+
+        function go(tpl) {
+            curTpl = tpl;
+            // следующую страницу берём из ссылки самого сайта, если она есть
+            var url = (page > 1 && nextUrl) ? nextUrl : tplUrl(tpl, page);
             get(url, function (h) {
                 var items = parseList(h).filter(function (it) { return !seen[it.url]; });
                 loading = false;
@@ -243,15 +297,12 @@
                     if (page === 1) Lampa.Noty.show('Ничего не найдено');
                     return;
                 }
+                nextUrl = parseNext(h, url, page);
                 items.forEach(function (it) { seen[it.url] = 1; self.card(it); });
                 total += items.length;
                 page++;
-                if (page === 2) {
-                    self.start();
-                } else if (Lampa.Controller.enabled().name === 'xxx_content') {
-                    Lampa.Controller.collectionSet(scroll.render());
-                    Lampa.Controller.collectionFocus(last || false, scroll.render());
-                }
+                if (page === 2) self.start();
+                else refresh();
             }, function () {
                 loading = false;
                 Lampa.Noty.show('Не удалось загрузить страницу');
@@ -261,6 +312,7 @@
         this.load = function () {
             if (loading || done) return;
             loading = true;
+            if (page > 1 && curTpl) return go(curTpl);
             if (object.tpl) return go(object.tpl);
             if (object.query) {
                 if (SOURCE.search) return go(SOURCE.search);
@@ -286,7 +338,7 @@
             card.on('hover:focus', function () {
                 last = card[0];
                 scroll.update(card, true);
-                if (body.children().index(card) >= total - 4) self.load();
+                if (body.children().index(card) >= total - 8) self.load();
             }).on('hover:enter', function () { play(it); });
             body.append(card);
         };
