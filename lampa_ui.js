@@ -1,11 +1,11 @@
-// Lampa Apple TV UI — Версия 1 (Этап 1: тема и верхняя строка)
+// Lampa Apple TV UI — Версия 2 (Этап 1: правки шапки, стекла и настроек)
 (function () {
   'use strict';
 
-  if (window.atv_ui_v1_loaded) return;
-  window.atv_ui_v1_loaded = true;
+  if (window.atv_ui_v2_loaded) return;
+  window.atv_ui_v2_loaded = true;
 
-  var PLUGIN_VERSION = '1';
+  var PLUGIN_VERSION = '2';
   var THEME_STYLE_ID = 'atv-ui-style';
   var DIAG_STYLE_ID = 'atv-diag-style';
   var TOPBAR_CLASS = 'atv-head-bar';
@@ -44,17 +44,17 @@
   ];
 
   var GLASS_VALUES = {
-    '0': '0% (непрозрачно)',
+    '0': '0% (плотный фон)',
     '10': '10%',
     '20': '20%',
     '30': '30%',
     '40': '40%',
-    '50': '50%',
+    '50': '50% (рекомендуется)',
     '60': '60%',
     '70': '70%',
     '80': '80%',
     '90': '90%',
-    '100': '100% (макс. стекло)'
+    '100': '100% (прозрачно)'
   };
 
   var clockTimer = null;
@@ -148,12 +148,25 @@
   // =========================================================================
 
   function buildCss(themeOn, topbarOn, pct) {
-    var panelAlpha = (0.96 - (pct / 100) * 0.82).toFixed(2);
-    var itemAlpha = (0.05 + (pct / 100) * 0.09).toFixed(2);
-    var blurPx = pct === 0 ? 0 : Math.round(8 + (pct / 100) * 22);
+    var t = pct / 100;
+    var panelAlpha = (0.97 - t * 0.89).toFixed(2);
+    var cardAlpha = (0.30 - t * 0.22).toFixed(2);
+    var modalAlpha = (0.96 - t * 0.82).toFixed(2);
+    var borderAlpha = (0.24 - t * 0.06).toFixed(2);
+    var blurPx = 0;
+    if (pct > 0 && pct <= 50) {
+      blurPx = Math.round(4 + (pct / 50) * 6);
+    } else if (pct > 50) {
+      blurPx = Math.round(10 - ((pct - 50) / 50) * 7);
+    }
     var blurCss = blurPx > 0
-      ? '-webkit-backdrop-filter:blur(' + blurPx + 'px) saturate(160%)!important;backdrop-filter:blur(' + blurPx + 'px) saturate(160%)!important;'
+      ? '-webkit-backdrop-filter:blur(' + blurPx + 'px)!important;backdrop-filter:blur(' + blurPx + 'px)!important;'
       : '-webkit-backdrop-filter:none!important;backdrop-filter:none!important;';
+
+    var panelBg =
+      'linear-gradient(155deg,rgba(24,52,86,' + panelAlpha + ') 0%,rgba(42,32,74,' + panelAlpha + ') 55%,rgba(14,21,38,' + panelAlpha + ') 100%)';
+    var modalBg =
+      'linear-gradient(155deg,rgba(24,52,86,' + modalAlpha + ') 0%,rgba(42,32,74,' + modalAlpha + ') 55%,rgba(14,21,38,' + modalAlpha + ') 100%)';
 
     var css = '';
 
@@ -163,115 +176,169 @@
     if (themeOn) {
       // Фон и шрифт (не трогаем .player*)
       css +=
-        'body.atv-theme-on{' +
+        'html body.atv-theme-on{' +
           'background:linear-gradient(135deg,#214057 0%,#2c203d 55%,#0c0e13 100%) fixed!important;' +
           'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SegoeUI",sans-serif' +
         '}' +
-        'body.atv-theme-on .background{opacity:0.35;transition:opacity .35s ease}' +
+        'html body.atv-theme-on .background{opacity:0.35;transition:opacity .35s ease}' +
 
-        // Стеклянные панели Lampa (точные селекторы из glass.scss, settings.scss, selectbox/box.scss, modal.scss, noty.scss)
-        'body.atv-theme-on .settings__content,' +
-        'body.atv-theme-on .selectbox__content,' +
-        'body.atv-theme-on .settings-input__content,' +
-        'body.atv-theme-on .modal__content,' +
-        'body.atv-theme-on .settings-input--free,' +
-        'body.atv-theme-on .navigation-bar__body,' +
-        'body.atv-theme-on .discuss-rules,' +
-        'body.atv-theme-on .bell__item,' +
-        'body.atv-theme-on .media-loading__status,' +
-        'body.atv-theme-on .noty__body,' +
-        'body.atv-theme-on.menu--open .wrap__left,' +
-        'body.atv-theme-on .search-box,' +
-        'body.atv-theme-on .search{' +
-          'background-color:rgba(18,24,38,' + panelAlpha + ')!important;' +
+        // Прозрачный фон подложек настроек и списков, чтобы не гасить постеры сзади
+        'html body.atv-theme-on .settings__layer,' +
+        'html body.atv-theme-on .selectbox__layer{' +
+          'background:transparent!important;' +
+          '-webkit-backdrop-filter:none!important;backdrop-filter:none!important' +
+        '}' +
+
+        // Стеклянные панели Lampa (полный background: перебивает #262829, glass--style и black--style)
+        'html body.atv-theme-on .settings__content,' +
+        'html body.atv-theme-on .selectbox__content,' +
+        'html body.atv-theme-on .settings-input__content,' +
+        'html body.atv-theme-on .settings-input--free,' +
+        'html body.atv-theme-on .navigation-bar__body,' +
+        'html body.atv-theme-on .discuss-rules,' +
+        'html body.atv-theme-on .bell__item,' +
+        'html body.atv-theme-on .media-loading__status,' +
+        'html body.atv-theme-on .noty__body,' +
+        'html body.atv-theme-on.menu--open .wrap__left,' +
+        'html body.atv-theme-on .search-box,' +
+        'html body.atv-theme-on .search{' +
+          'background:' + panelBg + '!important;' +
           blurCss +
-          'border:1px solid rgba(255,255,255,0.14)' +
+          'border:1px solid rgba(176,208,255,' + borderAlpha + ')!important' +
         '}' +
-        'body.atv-theme-on .settings__content,' +
-        'body.atv-theme-on .selectbox__content{' +
-          'border-left:1px solid rgba(255,255,255,0.16);' +
-          'border-top:0;border-right:0;border-bottom:0' +
+        '@media screen and (min-width:960px){' +
+          'html body.atv-theme-on .settings__content{width:38%!important}' +
         '}' +
-        'body.atv-theme-on .modal__content{' +
+        'html body.atv-theme-on .settings__content,' +
+        'html body.atv-theme-on .selectbox__content{' +
+          'border-left:1px solid rgba(176,208,255,0.24)!important;' +
+          'border-top:0!important;border-right:0!important;border-bottom:0!important;' +
+          'box-shadow:-14px 0 42px rgba(6,10,22,0.45)' +
+        '}' +
+        'html body.atv-theme-on .settings__head,' +
+        'html body.atv-theme-on .selectbox__head{' +
+          'padding:1.45em 1.45em 0.7em!important' +
+        '}' +
+        'html body.atv-theme-on .settings__title,' +
+        'html body.atv-theme-on .selectbox__title{' +
+          'font-size:1.9em!important;font-weight:700!important' +
+        '}' +
+        'html body.atv-theme-on .settings__body .scroll__body,' +
+        'html body.atv-theme-on .selectbox__body .scroll__body{' +
+          'padding:0.25em 1.35em 1.8em!important;box-sizing:border-box!important' +
+        '}' +
+        'html body.atv-theme-on .modal__content{' +
+          'background:' + modalBg + '!important;' +
+          blurCss +
           'border-radius:1.3em!important;' +
-          'border:1px solid rgba(255,255,255,0.18)!important;' +
-          'box-shadow:0 24px 64px rgba(0,0,0,0.55)' +
+          'border:1px solid rgba(176,208,255,0.22)!important;' +
+          'box-shadow:0 24px 64px rgba(6,10,22,0.55)' +
         '}' +
-        'body.atv-theme-on .noty__body{' +
+        'html body.atv-theme-on .noty__body{' +
           'border-radius:0.9em!important;' +
-          'border:1px solid rgba(255,255,255,0.16)!important' +
+          'border:1px solid rgba(176,208,255,0.22)!important' +
         '}' +
 
-        // Элементы настроек и списков (как на странице 10 макета PDF)
-        'body.atv-theme-on .settings-folder,' +
-        'body.atv-theme-on .settings-param,' +
-        'body.atv-theme-on .selectbox-item{' +
+        // Элементы настроек и списков (как на странице 10 макета PDF, без обрезания краёв)
+        'html body.atv-theme-on .settings-folder,' +
+        'html body.atv-theme-on .settings-param,' +
+        'html body.atv-theme-on .selectbox-item{' +
+          'width:100%!important;' +
+          'box-sizing:border-box!important;' +
+          'margin:0 0 0.52em 0!important;' +
           'border-radius:0.85em!important;' +
-          'margin:0.45em 1.2em!important;' +
-          'padding:1.05em 1.4em!important;' +
-          'background:rgba(255,255,255,' + itemAlpha + ')!important;' +
-          'border:1px solid rgba(255,255,255,0.11);' +
-          'transition:background-color .16s ease,color .16s ease,transform .16s ease,box-shadow .16s ease' +
+          'background:rgba(76,108,160,' + cardAlpha + ')!important;' +
+          'border:1px solid rgba(176,208,255,' + borderAlpha + ')!important;' +
+          'transition:background-color .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease' +
         '}' +
-        'body.atv-theme-on .settings-folder.focus,' +
-        'body.atv-theme-on .settings-param.focus,' +
-        'body.atv-theme-on .selectbox-item.focus,' +
-        'body.atv-theme-on .settings-folder.hover,' +
-        'body.atv-theme-on .settings-param.hover,' +
-        'body.atv-theme-on .selectbox-item.hover{' +
+        'html body.atv-theme-on .settings-folder{' +
+          'display:flex!important;' +
+          'align-items:center!important;' +
+          'padding:0.82em 1.15em!important' +
+        '}' +
+        'html body.atv-theme-on .settings-folder__icon{' +
+          'width:1.55em!important;height:1.55em!important;margin-right:0.95em!important;flex-shrink:0' +
+        '}' +
+        'html body.atv-theme-on .settings-folder__icon>*{' +
+          'width:1.55em!important;height:1.55em!important' +
+        '}' +
+        'html body.atv-theme-on .settings-folder__name{' +
+          'font-size:1.16em!important;font-weight:600!important;line-height:1.25!important' +
+        '}' +
+        'html body.atv-theme-on .settings-param{' +
+          'display:flex!important;' +
+          'flex-wrap:wrap!important;' +
+          'align-items:center!important;' +
+          'justify-content:space-between!important;' +
+          'padding:0.88em 1.2em!important' +
+        '}' +
+        'html body.atv-theme-on .settings-param__name{' +
+          'font-size:1.12em!important;font-weight:500!important;margin:0!important;flex:1 1 auto' +
+        '}' +
+        'html body.atv-theme-on .settings-param__value{' +
+          'font-size:1.04em!important;font-weight:600!important;color:#ffb547!important;margin-left:0.8em!important;flex-shrink:0' +
+        '}' +
+        'html body.atv-theme-on .settings-param__descr{' +
+          'flex-basis:100%!important;font-size:0.82em!important;margin-top:0.35em!important;opacity:0.72!important;line-height:1.3!important' +
+        '}' +
+        'html body.atv-theme-on .selectbox-item{' +
+          'padding:0.85em 1.15em!important' +
+        '}' +
+        'html body.atv-theme-on .settings-folder.focus,' +
+        'html body.atv-theme-on .settings-param.focus,' +
+        'html body.atv-theme-on .selectbox-item.focus,' +
+        'html body.atv-theme-on .settings-folder.hover,' +
+        'html body.atv-theme-on .settings-param.hover,' +
+        'html body.atv-theme-on .selectbox-item.hover{' +
           'background:#fff!important;' +
-          'color:#0c0e13!important;' +
+          'color:#0d1321!important;' +
           'border-color:#fff!important;' +
-          'transform:scale(1.015);' +
-          'box-shadow:0 8px 24px rgba(0,0,0,0.35)' +
+          'box-shadow:0 6px 20px rgba(8,14,28,0.35)!important' +
         '}' +
-        'body.atv-theme-on .settings-folder.focus *,' +
-        'body.atv-theme-on .settings-param.focus *,' +
-        'body.atv-theme-on .selectbox-item.focus *,' +
-        'body.atv-theme-on .settings-folder.hover *,' +
-        'body.atv-theme-on .settings-param.hover *,' +
-        'body.atv-theme-on .selectbox-item.hover *{' +
-          'color:#0c0e13!important' +
+        'html body.atv-theme-on .settings-folder.focus *,' +
+        'html body.atv-theme-on .settings-param.focus *,' +
+        'html body.atv-theme-on .selectbox-item.focus *,' +
+        'html body.atv-theme-on .settings-folder.hover *,' +
+        'html body.atv-theme-on .settings-param.hover *,' +
+        'html body.atv-theme-on .selectbox-item.hover *{' +
+          'color:#0d1321!important' +
         '}' +
-        'body.atv-theme-on .settings-folder.focus .settings-folder__icon,' +
-        'body.atv-theme-on .selectbox-item.focus .selectbox-item__checkbox,' +
-        'body.atv-theme-on .settings-folder.hover .settings-folder__icon,' +
-        'body.atv-theme-on .selectbox-item.hover .selectbox-item__checkbox{' +
+        'html body.atv-theme-on .settings-folder.focus .settings-folder__icon,' +
+        'html body.atv-theme-on .selectbox-item.focus .selectbox-item__checkbox,' +
+        'html body.atv-theme-on .settings-folder.hover .settings-folder__icon,' +
+        'html body.atv-theme-on .selectbox-item.hover .selectbox-item__checkbox{' +
           '-webkit-filter:invert(1);filter:invert(1)' +
         '}' +
-        'body.atv-theme-on .selectbox-item.focus::after{' +
-          'border-color:#0c0e13!important' +
+        'html body.atv-theme-on .selectbox-item.focus::after{' +
+          'border-color:#0d1321!important' +
         '}' +
-        'body.atv-theme-on .settings-param__value{' +
-          'color:#ffb547!important;font-weight:600' +
-        '}' +
-        'body.atv-theme-on .settings-param.focus .settings-param__value,' +
-        'body.atv-theme-on .settings-param.hover .settings-param__value{' +
+        'html body.atv-theme-on .settings-param.focus .settings-param__value,' +
+        'html body.atv-theme-on .settings-param.hover .settings-param__value{' +
           'color:#9a5800!important' +
         '}' +
 
         // Кнопки модалок и боковое меню
-        'body.atv-theme-on .modal__button,' +
-        'body.atv-theme-on .simple-button{' +
+        'html body.atv-theme-on .modal__button,' +
+        'html body.atv-theme-on .simple-button{' +
           'border-radius:0.75em!important;' +
           'transition:background-color .16s ease,color .16s ease,transform .16s ease' +
         '}' +
-        'body.atv-theme-on .modal__button.focus,' +
-        'body.atv-theme-on .simple-button.focus{' +
-          'background:#fff!important;color:#0c0e13!important' +
+        'html body.atv-theme-on .modal__button.focus,' +
+        'html body.atv-theme-on .simple-button.focus{' +
+          'background:#fff!important;color:#0d1321!important' +
         '}' +
-        'body.atv-theme-on .menu__item{' +
+        'html body.atv-theme-on .menu__item{' +
           'border-radius:0.85em!important;' +
           'transition:background-color .16s ease,color .16s ease' +
         '}' +
-        'body.atv-theme-on .menu__item.focus,' +
-        'body.atv-theme-on .menu__item.hover{' +
-          'background:#fff!important;color:#0c0e13!important' +
+        'html body.atv-theme-on .menu__item.focus,' +
+        'html body.atv-theme-on .menu__item.hover{' +
+          'background:#fff!important;color:#0d1321!important' +
         '}' +
-        'body.atv-theme-on .card-more__box,' +
-        'body.atv-theme-on .bookmarks-folder__layer{' +
-          'background:rgba(255,255,255,' + itemAlpha + ')!important;' +
-          'border:1px solid rgba(255,255,255,0.12)' +
+        'html body.atv-theme-on .card-more__box,' +
+        'html body.atv-theme-on .bookmarks-folder__layer{' +
+          'background:rgba(76,108,160,' + cardAlpha + ')!important;' +
+          'border:1px solid rgba(176,208,255,' + borderAlpha + ')!important' +
         '}';
     }
 
@@ -279,11 +346,11 @@
       // Встраиваемся в родную .head (z-index: 15), скрываем штатные элементы через display:none (offsetParent === null)
       css +=
         'body.atv-topbar-on .head{' +
-          'background:linear-gradient(180deg,rgba(12,14,19,0.78) 0%,rgba(12,14,19,0.35) 65%,rgba(12,14,19,0) 100%)' +
+          'background:linear-gradient(180deg,rgba(12,18,32,0.82) 0%,rgba(12,18,32,0.38) 65%,rgba(12,18,32,0) 100%)' +
         '}' +
         'body.atv-topbar-on .head__body{' +
-          'padding:0.6em 2em!important;' +
-          'min-height:4.4em;' +
+          'padding:0.65em 2.2em!important;' +
+          'min-height:5em;' +
           'box-sizing:border-box' +
         '}' +
         'body.atv-topbar-on .head__logo-icon,' +
@@ -300,7 +367,7 @@
           'align-items:center;' +
           'justify-content:space-between;' +
           'width:100%;' +
-          'min-height:3.4em;' +
+          'min-height:3.7em;' +
           'gap:1em;' +
           'transition:opacity .2s ease' +
         '}' +
@@ -311,7 +378,7 @@
           'opacity:0.35' +
         '}' +
         'body.atv-topbar-on .wrap__content{' +
-          'padding-top:4.8em!important' +
+          'padding-top:5.4em!important' +
         '}' +
         // Сворачиваем левую полосу иконок, пока меню закрыто; при нажатии «Влево» на краю оно открывается штатно
         'body.atv-topbar-on:not(.menu--open) .wrap__left{' +
@@ -320,28 +387,28 @@
           'visibility:hidden!important' +
         '}' +
 
-        // Левый блок: время, город, погода (не .selector)
+        // Левый блок: увеличенные время, город и погода (не .selector)
         '.atv-head-info{' +
-          'display:flex;align-items:center;gap:0.8em;white-space:nowrap;min-width:11em;flex-shrink:0' +
+          'display:flex;align-items:center;gap:0.95em;white-space:nowrap;min-width:16em;flex-shrink:0' +
         '}' +
         '.atv-head-time{' +
-          'font-size:1.75em;font-weight:700;color:#fff;letter-spacing:-0.02em;line-height:1' +
+          'font-size:2.45em;font-weight:700;color:#fff;letter-spacing:-0.02em;line-height:1' +
         '}' +
         '.atv-head-weather{' +
-          'display:flex;flex-direction:column;font-size:0.86em;line-height:1.22;color:rgba(225,232,245,0.88)' +
+          'display:flex;flex-direction:column;gap:0.12em;line-height:1.18' +
         '}' +
-        '.atv-head-city{font-weight:600;color:#fff}' +
-        '.atv-head-temp{color:rgba(210,218,232,0.86)}' +
+        '.atv-head-city{font-size:1.12em;font-weight:600;color:#fff}' +
+        '.atv-head-temp{font-size:0.98em;color:rgba(220,229,245,0.92)}' +
 
         // Центральное меню и правая кнопка «Настройки»
         '.atv-head-nav{display:flex;align-items:center;justify-content:center;gap:0.35em;flex:1;min-width:0}' +
         '.atv-head-right{display:flex;align-items:center;justify-content:flex-end;min-width:8.5em;flex-shrink:0}' +
         '.atv-head-btn{' +
-          'color:rgba(255,255,255,0.82);' +
+          'color:rgba(255,255,255,0.84);' +
           'background:transparent;' +
-          'font-size:1.05em;' +
+          'font-size:1.12em;' +
           'font-weight:600;' +
-          'padding:0.55em 1.1em;' +
+          'padding:0.52em 1.15em;' +
           'border-radius:0.75em;' +
           'white-space:nowrap;' +
           'cursor:pointer;' +
@@ -349,7 +416,7 @@
           'transition:background-color .16s ease,color .16s ease,transform .16s ease,box-shadow .16s ease' +
         '}' +
         '.atv-head-btn.atv-active{' +
-          'background:#fff;color:#0c0e13' +
+          'background:#fff;color:#0d1321' +
         '}' +
         '.' + TOPBAR_CLASS + '.atv-focused .atv-head-btn.atv-active:not(.focus):not(.hover){' +
           'background:rgba(255,255,255,0.22);color:#fff' +
@@ -357,7 +424,7 @@
         '.atv-head-btn.focus,' +
         '.atv-head-btn.hover{' +
           'background:#fff!important;' +
-          'color:#0c0e13!important;' +
+          'color:#0d1321!important;' +
           'transform:scale(1.06);' +
           'box-shadow:0 0 0 3px #ffb547,0 8px 24px rgba(0,0,0,0.45)' +
         '}';
@@ -366,12 +433,15 @@
     return css;
   }
 
-  function applyThemeStyles() {
+  function applyThemeStyles(overrideGlass) {
     safe(function () {
       var designOn = isOn('ui_enabled', true);
       var themeOn = designOn && isOn('ui_theme_on', true);
       var topbarOn = designOn && isOn('ui_topbar_on', true);
-      var pct = clampInt(getParam('ui_glass', '60'), 0, 100, 60);
+      var rawGlass = (typeof overrideGlass !== 'undefined' && overrideGlass !== null && overrideGlass !== '')
+        ? overrideGlass
+        : getParam('ui_glass', '50');
+      var pct = clampInt(rawGlass, 0, 100, 50);
 
       $('body').toggleClass('atv-theme-on', themeOn);
       $('body').toggleClass('atv-topbar-on', topbarOn);
@@ -674,12 +744,12 @@
     $('.' + TOPBAR_CLASS).removeClass('atv-focused');
   }
 
-  function applyAll() {
+  function applyAll(overrideGlass) {
     safe(function () {
       var designOn = isOn('ui_enabled', true);
       var topbarOn = designOn && isOn('ui_topbar_on', true);
 
-      applyThemeStyles();
+      applyThemeStyles(overrideGlass);
 
       if (topbarOn) {
         mountTopbar();
@@ -997,6 +1067,7 @@
       Lampa.SettingsApi.addComponent({
         component: SETTING_COMP,
         name: 'Новый интерфейс',
+        before: (window.lampa_settings && window.lampa_settings.account_use === false) ? 'interface' : 'account',
         icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M10 8l6 4-6 4z"/></svg>'
       });
 
@@ -1010,39 +1081,24 @@
           component: SETTING_COMP,
           param: param,
           field: field,
-          onChange: onChangeFn || function () { setTimeout(applyAll, 30); }
+          onChange: onChangeFn || function () { setTimeout(function () { applyAll(); }, 20); }
         });
       }
 
-      addParam(
-        'ui_enabled',
-        'trigger',
-        'Новый дизайн',
-        'Общий выключатель нового интерфейса (выключение возвращает стандартную Lampa)',
-        true
-      );
-      addParam(
-        'ui_theme_on',
-        'trigger',
-        'Стеклянная тема и фон',
-        'Этап 1: тёмный фон, полупрозрачные панели и размытие',
-        true
-      );
+      addParam('ui_enabled', 'trigger', 'Новый дизайн', '', true);
+      addParam('ui_theme_on', 'trigger', 'Стеклянная тема', '', true);
       addParam(
         'ui_glass',
         'select',
         'Прозрачность панелей',
-        'Степень прозрачности и размытия панелей (0–100%)',
-        '60',
-        GLASS_VALUES
+        '',
+        '50',
+        GLASS_VALUES,
+        function (val) {
+          applyAll(val);
+        }
       );
-      addParam(
-        'ui_topbar_on',
-        'trigger',
-        'Верхняя строка меню',
-        'Этап 1: время, погода, разделы сверху и кнопка «Настройки»',
-        true
-      );
+      addParam('ui_topbar_on', 'trigger', 'Верхняя строка меню', '', true);
 
       var cityValues = {};
       var cityKeys = Object.keys(CITIES);
@@ -1053,14 +1109,14 @@
         'ui_city',
         'select',
         'Город для погоды',
-        'Отображается слева в верхней строке',
+        '',
         'tbilisi',
         cityValues,
         function () {
           setTimeout(function () {
             applyAll();
             updateClockAndWeather(true);
-          }, 30);
+          }, 20);
         }
       );
 
@@ -1068,7 +1124,7 @@
         'ui_diag_open',
         'button',
         'Диагностика Luxo (Версия ' + PLUGIN_VERSION + ')',
-        'Запустить проверку blur, анимаций, YouTube, звука, речи и API вручную',
+        'Проверка blur, YouTube, звука и API',
         undefined,
         undefined,
         function () { openDiagnosticModal(); }
@@ -1085,7 +1141,7 @@
       if (window.Lampa && Lampa.Storage && Lampa.Storage.listener) {
         Lampa.Storage.listener.follow('change', function (e) {
           if (e && e.name && String(e.name).indexOf('ui_') === 0) {
-            applyAll();
+            applyAll(e.name === 'ui_glass' ? e.value : undefined);
           }
         });
       }
