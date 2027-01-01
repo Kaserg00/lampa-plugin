@@ -1,15 +1,23 @@
-// Lampa Apple TV UI — Версия 3 (Этап 1: яркая погода и чистый фон Поиска)
+// Lampa Apple TV UI — Версия 4 (TV/IPTV, Apple TV Поиск и Новогодние эффекты)
 (function () {
   'use strict';
 
-  if (window.atv_ui_v3_loaded) return;
-  window.atv_ui_v3_loaded = true;
+  if (window.atv_ui_v4_loaded) return;
+  window.atv_ui_v4_loaded = true;
 
-  var PLUGIN_VERSION = '3';
+  var PLUGIN_VERSION = '4';
   var THEME_STYLE_ID = 'atv-ui-style';
   var DIAG_STYLE_ID = 'atv-diag-style';
   var TOPBAR_CLASS = 'atv-head-bar';
   var SETTING_COMP = 'ui_new';
+  var SNOW_AMBIENT_ID = 'atv-snow-ambient';
+  var HOLIDAY_BURST_ID = 'atv-holiday-burst';
+  var FALLBACK_TMDB_KEY = '4ef0d7355d9ffb5151e987764708ce96';
+
+  var SCRIPT_SRC = (document.currentScript && document.currentScript.src) || '';
+  var BASE_URL = SCRIPT_SRC
+    ? SCRIPT_SRC.slice(0, SCRIPT_SRC.lastIndexOf('/') + 1)
+    : 'https://kaserg00.github.io/lampa-plugin/';
 
   // Минимальный валидный 0.05с тихий PCM WAV (8kHz, 8-bit, mono) для ручной диагностики
   var SILENT_WAV =
@@ -39,6 +47,7 @@
     { id: 'movie', title: 'Фильмы' },
     { id: 'tv', title: 'Сериалы' },
     { id: 'cartoon', title: 'Мультфильмы' },
+    { id: 'iptv', title: 'TV' },
     { id: 'my', title: 'Моё' },
     { id: 'search', title: 'Поиск' }
   ];
@@ -57,12 +66,85 @@
     '100': '100% (прозрачно)'
   };
 
+  var NEWYEAR_MODES = {
+    holidays: '15 дек – 14 янв (авто)',
+    always: 'Всегда для новогодних фильмов'
+  };
+
+  var HOLIDAY_KW_IDS = {
+    65: 1,
+    1991: 1,
+    2902: 1,
+    10085: 1,
+    159315: 1,
+    160384: 1,
+    179430: 1,
+    207317: 1,
+    207318: 1,
+    207319: 1,
+    207320: 1,
+    207321: 1,
+    269254: 1
+  };
+
+  var HOLIDAY_TEXT_RE =
+    /(рождеств|новый год|новогод|ёлка|ёлки|елки|дед мороз|снегурочк|санта|гринч|один дома|ирония судьбы|с л[её]гким паром|карнавальная ночь|чародеи|морозко|щелкунчик|снеговик|полярный экспресс|клаус|сочельник|отпуск по обмену|реальная любовь|снежная королева|двенадцать месяцев|кошмар перед рождеством|подарок на рождество|плохой санта|крепкий орешек|хранители снов|святой николай|christmas|xmas|x-mas|santa|grinch|home alone|new year|nutcracker|scrooge|polar express|frosty|krampus|\bklaus\b|jingle|\bnoel\b|mistletoe|reindeer|north pole|snow globe|love actually|the holiday|die hard|bad santa|the holdovers|arthur christmas|\belf\b)/i;
+
+  var HOLIDAY_KW_NAME_RE =
+    /(christmas|santa|holiday|new year|xmas|reindeer|grinch|snowman|north pole|nutcracker|scrooge|krampus)/i;
+
+  var KB_LAYOUTS = {
+    ru: [
+      ['й', 'ц', 'у', 'к', 'е', 'н', 'г', 'ш', 'щ', 'з', 'х', 'ъ'],
+      ['ф', 'ы', 'в', 'а', 'п', 'р', 'о', 'л', 'д', 'ж', 'э'],
+      ['я', 'ч', 'с', 'м', 'и', 'т', 'ь', 'б', 'ю'],
+      [
+        { k: 'mode:num', label: '123', cls: 'atv-kb-fn' },
+        { k: 'mode:en', label: 'EN', cls: 'atv-kb-fn' },
+        { k: 'space', label: 'Пробел', cls: 'atv-kb-wide' },
+        { k: 'back', label: 'Стереть', cls: 'atv-kb-fn' },
+        { k: 'clear', label: 'Очистить', cls: 'atv-kb-fn' }
+      ]
+    ],
+    en: [
+      ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p'],
+      ['a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l'],
+      ['z', 'x', 'c', 'v', 'b', 'n', 'm'],
+      [
+        { k: 'mode:num', label: '123', cls: 'atv-kb-fn' },
+        { k: 'mode:ru', label: 'РУС', cls: 'atv-kb-fn' },
+        { k: 'space', label: 'Пробел', cls: 'atv-kb-wide' },
+        { k: 'back', label: 'Стереть', cls: 'atv-kb-fn' },
+        { k: 'clear', label: 'Очистить', cls: 'atv-kb-fn' }
+      ]
+    ],
+    num: [
+      ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+      ['-', ':', '/', '(', ')', '+', '&', '@', '"'],
+      ['.', ',', '?', '!', "'"],
+      [
+        { k: 'mode:ru', label: 'АБВ', cls: 'atv-kb-fn' },
+        { k: 'mode:en', label: 'EN', cls: 'atv-kb-fn' },
+        { k: 'space', label: 'Пробел', cls: 'atv-kb-wide' },
+        { k: 'back', label: 'Стереть', cls: 'atv-kb-fn' },
+        { k: 'clear', label: 'Очистить', cls: 'atv-kb-fn' }
+      ]
+    ]
+  };
+
   var clockTimer = null;
   var weatherTimer = null;
   var lastWeatherCity = '';
   var lastWeatherText = '';
   var activeTab = 'main';
   var overlayTab = '';
+  var playerActive = false;
+  var sharedAudioCtx = null;
+  var holidayCache = {};
+  var lastHolidayTriggeredKey = '';
+  var lastHolidayTriggeredAt = 0;
+  var holidayBurstTimer = null;
+  var activeHolidayAudio = null;
 
   function safe(fn, fallback) {
     try {
@@ -128,6 +210,20 @@
     return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
   }
 
+  function isHolidaySeason() {
+    var d = new Date();
+    var m = d.getMonth();
+    var day = d.getDate();
+    return (m === 11 && day >= 15) || (m === 0 && day <= 14);
+  }
+
+  function isNewYearActive() {
+    if (!isOn('ui_enabled', true)) return false;
+    if (!isOn('ui_newyear', true)) return false;
+    var mode = String(getParam('ui_newyear_mode', 'holidays'));
+    return mode === 'always' || isHolidaySeason();
+  }
+
   function weatherDesc(code) {
     code = parseInt(code, 10);
     if (isNaN(code)) return '';
@@ -136,7 +232,7 @@
     if (code === 3) return 'облачно';
     if (code === 45 || code === 48) return 'туман';
     if (code >= 51 && code <= 57) return 'морось';
-    if ((code >= 61 && code <= 67)) return 'дождь';
+    if (code >= 61 && code <= 67) return 'дождь';
     if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'снег';
     if (code >= 80 && code <= 82) return 'ливень';
     if (code >= 95) return 'гроза';
@@ -144,7 +240,119 @@
   }
 
   // =========================================================================
-  // 1. GLASS THEME & TOPBAR STYLES (VERIFIED AGAINST yumata/lampa-source)
+  // 0. TMDB API & IMAGE HELPERS (VERIFIED WITH api_key + FALLBACK)
+  // =========================================================================
+
+  function buildTmdbUrl(endpoint) {
+    var key = safe(function () {
+      return window.Lampa && Lampa.TMDB && typeof Lampa.TMDB.key === 'function' ? Lampa.TMDB.key() : '';
+    }, '') || FALLBACK_TMDB_KEY;
+
+    var lang = safe(function () {
+      return window.Lampa && Lampa.Storage && typeof Lampa.Storage.field === 'function'
+        ? (Lampa.Storage.field('tmdb_lang') || 'ru')
+        : 'ru';
+    }, 'ru');
+
+    var u = endpoint;
+    if (u.indexOf('api_key=') === -1) {
+      u += (u.indexOf('?') >= 0 ? '&' : '?') + 'api_key=' + encodeURIComponent(key);
+    }
+    if (u.indexOf('language=') === -1) {
+      u += '&language=' + encodeURIComponent(lang);
+    }
+
+    var full = safe(function () {
+      if (window.Lampa && Lampa.TMDB && typeof Lampa.TMDB.api === 'function') {
+        return Lampa.TMDB.api(u);
+      }
+      return '';
+    }, '');
+    return full || ('https://api.themoviedb.org/3/' + u);
+  }
+
+  function tmdbGet(endpoint, onOk, onErr) {
+    var url = buildTmdbUrl(endpoint);
+
+    function fallbackViaSource() {
+      var called = safe(function () {
+        if (
+          window.Lampa &&
+          Lampa.Api &&
+          Lampa.Api.sources &&
+          Lampa.Api.sources.tmdb &&
+          typeof Lampa.Api.sources.tmdb.get === 'function'
+        ) {
+          Lampa.Api.sources.tmdb.get(
+            endpoint,
+            {},
+            function (data) { if (onOk) onOk(data); },
+            function () { if (onErr) onErr(); }
+          );
+          return true;
+        }
+        return false;
+      }, false);
+      if (!called && onErr) onErr();
+    }
+
+    if (window.Lampa && Lampa.Reguest) {
+      var net = new Lampa.Reguest();
+      net.timeout(9000);
+      net.silent(
+        url,
+        function (data) {
+          if (typeof data === 'string') {
+            try { data = JSON.parse(data); } catch (e) {}
+          }
+          if (data && typeof data === 'object' && !data.status_code) {
+            if (onOk) onOk(data);
+          } else {
+            fallbackViaSource();
+          }
+        },
+        fallbackViaSource
+      );
+      return net;
+    }
+
+    if ($ && typeof $.ajax === 'function') {
+      $.ajax({
+        url: url,
+        dataType: 'json',
+        timeout: 9000,
+        success: function (data) { if (onOk) onOk(data); },
+        error: fallbackViaSource
+      });
+    } else if (onErr) {
+      onErr();
+    }
+    return null;
+  }
+
+  function getImgUrl(path, size) {
+    if (!path) return '';
+    var str = String(path);
+    if (/^https?:\/\//i.test(str)) return str;
+    if (str.charAt(0) !== '/') str = '/' + str;
+    var s = size || 'w342';
+    var res = safe(function () {
+      if (window.Lampa && Lampa.TMDB && typeof Lampa.TMDB.image === 'function') {
+        return Lampa.TMDB.image('t/p/' + s + str);
+      }
+      return '';
+    }, '');
+    return res || ('https://image.tmdb.org/t/p/' + s + str);
+  }
+
+  function cardColorFallback(card) {
+    var palette = ['#27506b', '#6b3540', '#3d5a3a', '#4d3d73', '#73542c', '#285c5c'];
+    var id = parseInt((card && card.id) || 0, 10) || 1;
+    return palette[Math.abs(id) % palette.length];
+  }
+
+  // =========================================================================
+  // 1. GLASS THEME, TOPBAR, APPLE TV SEARCH, TV HUB & HOLIDAY STYLES
   // =========================================================================
 
   function buildCss(themeOn, topbarOn, pct) {
@@ -189,7 +397,7 @@
           '-webkit-backdrop-filter:none!important;backdrop-filter:none!important' +
         '}' +
 
-        // Стеклянные панели Lampa (полный background: перебивает #262829, glass--style и black--style)
+        // Стеклянные панели Lampa
         'html body.atv-theme-on .settings__content,' +
         'html body.atv-theme-on .selectbox__content,' +
         'html body.atv-theme-on .settings-input__content,' +
@@ -204,7 +412,7 @@
           blurCss +
           'border:1px solid rgba(176,208,255,' + borderAlpha + ')!important' +
         '}' +
-        // Экран поиска — полноэкранный, поэтому плотный тёмно-синий фон без рамки (не просвечивает постеры)
+        // Нативный экран поиска (если включён штатный поиск) — плотный фон без рамки
         'html body.atv-theme-on .search,' +
         'html body.atv-theme-on .search-box{' +
           'background:linear-gradient(155deg,rgba(20,42,70,0.93) 0%,rgba(34,26,62,0.93) 55%,rgba(11,16,30,0.96) 100%)!important;' +
@@ -244,7 +452,7 @@
           'border:1px solid rgba(176,208,255,0.22)!important' +
         '}' +
 
-        // Элементы настроек и списков (как на странице 10 макета PDF, без обрезания краёв)
+        // Элементы настроек и списков (как на странице 10 макета PDF)
         'html body.atv-theme-on .settings-folder,' +
         'html body.atv-theme-on .settings-param,' +
         'html body.atv-theme-on .selectbox-item{' +
@@ -348,7 +556,6 @@
     }
 
     if (topbarOn) {
-      // Встраиваемся в родную .head (z-index: 15), скрываем штатные элементы через display:none (offsetParent === null)
       css +=
         'body.atv-topbar-on .head{' +
           'background:linear-gradient(180deg,rgba(10,16,30,0.88) 0%,rgba(10,16,30,0.48) 68%,rgba(10,16,30,0) 100%)' +
@@ -373,7 +580,7 @@
           'justify-content:space-between;' +
           'width:100%;' +
           'min-height:3.7em;' +
-          'gap:1em;' +
+          'gap:0.8em;' +
           'transition:opacity .2s ease' +
         '}' +
         'body.atv-topbar-on.settings--open .' + TOPBAR_CLASS + ',' +
@@ -385,7 +592,6 @@
         'body.atv-topbar-on .wrap__content{' +
           'padding-top:5.4em!important' +
         '}' +
-        // Сворачиваем левую полосу иконок, пока меню закрыто; при нажатии «Влево» на краю оно открывается штатно
         'body.atv-topbar-on:not(.menu--open) .wrap__left{' +
           'width:15em!important;' +
           'margin-left:-15em!important;' +
@@ -394,7 +600,7 @@
 
         // Левый блок: крупные и чёткие время, город и погода (не .selector)
         '.atv-head-info{' +
-          'display:flex;align-items:center;gap:0.95em;white-space:nowrap;min-width:17em;flex-shrink:0' +
+          'display:flex;align-items:center;gap:0.95em;white-space:nowrap;min-width:16em;flex-shrink:0' +
         '}' +
         '.atv-head-time{' +
           'font-size:2.45em;font-weight:700;color:#fff;letter-spacing:-0.02em;line-height:1;text-shadow:0 2px 8px rgba(0,0,0,0.65)' +
@@ -405,15 +611,15 @@
         '.atv-head-city{font-size:1.16em;font-weight:700;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,0.72)}' +
         '.atv-head-temp{font-size:1.16em;font-weight:600;color:#f4f8ff;text-shadow:0 1px 6px rgba(0,0,0,0.78)}' +
 
-        // Центральное меню и правая кнопка «Настройки»
-        '.atv-head-nav{display:flex;align-items:center;justify-content:center;gap:0.35em;flex:1;min-width:0}' +
-        '.atv-head-right{display:flex;align-items:center;justify-content:flex-end;min-width:8.5em;flex-shrink:0}' +
+        // Центральное меню (7 разделов, включая TV) и правая кнопка «Настройки»
+        '.atv-head-nav{display:flex;align-items:center;justify-content:center;gap:0.28em;flex:1;min-width:0}' +
+        '.atv-head-right{display:flex;align-items:center;justify-content:flex-end;min-width:7.8em;flex-shrink:0}' +
         '.atv-head-btn{' +
           'color:rgba(255,255,255,0.84);' +
           'background:transparent;' +
-          'font-size:1.12em;' +
+          'font-size:1.08em;' +
           'font-weight:600;' +
-          'padding:0.52em 1.15em;' +
+          'padding:0.5em 0.95em;' +
           'border-radius:0.75em;' +
           'white-space:nowrap;' +
           'cursor:pointer;' +
@@ -434,6 +640,142 @@
           'box-shadow:0 0 0 3px #ffb547,0 8px 24px rgba(0,0,0,0.45)' +
         '}';
     }
+
+    // === APPLE TV SEARCH SCREEN (ПОИСК ПО МАКЕТУ) & TV/IPTV HUB ===
+    css +=
+      '.atv-search-page,.atv-tv-page{' +
+        'width:100%;height:calc(100vh - 5.4em);box-sizing:border-box;overflow-y:auto;overflow-x:hidden;' +
+        'padding:0.8em 2.4em 2.6em;color:#fff;scroll-behavior:smooth' +
+      '}' +
+      '.atv-search-page::-webkit-scrollbar,.atv-tv-page::-webkit-scrollbar{display:none}' +
+      '.atv-s-top{display:flex;align-items:center;gap:0.9em;margin-bottom:1.05em}' +
+      '.atv-s-input{' +
+        'flex:1;min-width:0;height:3.25em;padding:0 1.25em;border-radius:0.9em;box-sizing:border-box;' +
+        'display:flex;align-items:center;font-size:1.25em;font-weight:500;color:#fff;' +
+        'background:rgba(255,255,255,0.12);border:1px solid rgba(176,208,255,0.22);' +
+        '-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);cursor:pointer;' +
+        'transition:background-color .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease' +
+      '}' +
+      '.atv-s-input.atv-focus{' +
+        'background:#fff;color:#0d1321;border-color:#fff;box-shadow:0 0 0 3px #ffb547,0 8px 24px rgba(0,0,0,0.35)' +
+      '}' +
+      '.atv-s-placeholder{opacity:0.65}' +
+      '.atv-s-input.atv-focus .atv-s-placeholder{color:#4a5568;opacity:0.85}' +
+      '.atv-s-caret{display:inline-block;width:2px;height:1.2em;background:#ffb547;margin-left:3px;animation:atv-s-blink 1s step-end infinite}' +
+      '@keyframes atv-s-blink{50%{opacity:0}}' +
+      '.atv-s-voice{' +
+        'height:3.25em;padding:0 1.6em;border-radius:0.9em;display:flex;align-items:center;justify-content:center;' +
+        'font-size:1.12em;font-weight:600;color:#fff;white-space:nowrap;cursor:pointer;' +
+        'background:rgba(255,255,255,0.13);border:1px solid rgba(176,208,255,0.22);' +
+        'transition:background-color .16s ease,color .16s ease,transform .16s ease,box-shadow .16s ease' +
+      '}' +
+      '.atv-s-voice.atv-focus{' +
+        'background:#fff;color:#0d1321;border-color:#fff;transform:scale(1.04);box-shadow:0 0 0 3px #ffb547,0 8px 24px rgba(0,0,0,0.4)' +
+      '}' +
+
+      // Клавиатура Apple TV (4 аккуратных ряда)
+      '.atv-kb{display:flex;flex-direction:column;gap:0.48em;margin-bottom:1.05em}' +
+      '.atv-kb-row{display:flex;gap:0.44em}' +
+      '.atv-kb-key{' +
+        'flex:1;height:2.55em;border-radius:0.65em;display:flex;align-items:center;justify-content:center;' +
+        'background:rgba(255,255,255,0.12);border:1px solid rgba(176,208,255,0.16);' +
+        'color:#fff;font-size:1.05em;font-weight:600;cursor:pointer;user-select:none;' +
+        'transition:background-color .12s ease,color .12s ease,transform .12s ease,box-shadow .12s ease' +
+      '}' +
+      '.atv-kb-key.atv-kb-fn{background:rgba(255,255,255,0.16);flex:1.45}' +
+      '.atv-kb-key.atv-kb-wide{background:rgba(255,255,255,0.16);flex:2.4}' +
+      '.atv-kb-key.atv-focus{' +
+        'background:#fff!important;color:#0d1321!important;border-color:#fff!important;' +
+        'transform:scale(1.06);box-shadow:0 0 0 3px #ffb547,0 6px 18px rgba(0,0,0,0.4)' +
+      '}' +
+
+      // История поиска («Недавние:»)
+      '.atv-s-recent{display:flex;align-items:center;gap:0.6em;flex-wrap:wrap;margin-bottom:1.15em;min-height:2.2em}' +
+      '.atv-s-recent-label{font-size:1.02em;font-weight:600;color:rgba(218,228,245,0.85);margin-right:0.25em}' +
+      '.atv-s-chip{' +
+        'padding:0.45em 1.05em;border-radius:0.7em;background:rgba(255,255,255,0.13);border:1px solid rgba(176,208,255,0.18);' +
+        'color:#fff;font-size:0.96em;font-weight:600;cursor:pointer;white-space:nowrap;' +
+        'transition:background-color .14s ease,color .14s ease,transform .14s ease,box-shadow .14s ease' +
+      '}' +
+      '.atv-s-chip.atv-s-chip--muted{opacity:0.75}' +
+      '.atv-s-chip.atv-focus{' +
+        'background:#fff!important;color:#0d1321!important;border-color:#fff!important;opacity:1;' +
+        'transform:scale(1.05);box-shadow:0 0 0 3px #ffb547' +
+      '}' +
+
+      // Результаты поиска (карточки постеров)
+      '.atv-s-status{font-size:1.04em;color:rgba(218,228,245,0.86);margin-bottom:0.85em;font-weight:500}' +
+      '.atv-s-results{display:flex;flex-direction:column;gap:1.1em}' +
+      '.atv-s-card-row{display:flex;gap:1.15em;align-items:flex-start}' +
+      '.atv-s-card{' +
+        'width:11.6em;flex:0 0 auto;cursor:pointer;position:relative;border-radius:0.95em;' +
+        'transition:transform .18s ease,box-shadow .18s ease' +
+      '}' +
+      '.atv-s-card__box{' +
+        'position:relative;width:100%;height:16.8em;border-radius:0.95em;overflow:hidden;' +
+        'padding:0.75em;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;gap:0.2em;' +
+        'border:2px solid rgba(255,255,255,0.08);transition:border-color .18s ease,box-shadow .18s ease' +
+      '}' +
+      '.atv-s-card__box::before{' +
+        'content:"";position:absolute;inset:0;z-index:1;' +
+        'background:linear-gradient(180deg,rgba(10,14,24,0) 42%,rgba(10,14,24,0.92) 100%)' +
+      '}' +
+      '.atv-s-card__img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;z-index:0;display:block;pointer-events:none}' +
+      '.atv-s-card__rate{' +
+        'position:absolute;top:0.55em;right:0.55em;z-index:2;padding:0.18em 0.48em;border-radius:0.45em;' +
+        'background:rgba(10,14,24,0.78);color:#ffb547;font-size:0.82em;font-weight:700' +
+      '}' +
+      '.atv-s-card__title{' +
+        'position:relative;z-index:2;font-size:0.98em;font-weight:700;color:#fff;line-height:1.22;' +
+        'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden' +
+      '}' +
+      '.atv-s-card__meta{position:relative;z-index:2;font-size:0.8em;color:rgba(218,228,245,0.86)}' +
+      '.atv-s-card.atv-focus{transform:scale(1.06);z-index:4}' +
+      '.atv-s-card.atv-focus .atv-s-card__box{border-color:#fff;box-shadow:0 0 0 3px #ffb547,0 14px 34px rgba(0,0,0,0.6)}' +
+
+      // Экран TV / IPTV (когда IPTV плагин ещё не подключён)
+      '.atv-tv-card{' +
+        'max-width:44em;margin:2.5em auto;padding:2.2em 2.4em;border-radius:1.4em;' +
+        'background:linear-gradient(155deg,rgba(24,52,86,0.65) 0%,rgba(42,32,74,0.65) 55%,rgba(14,21,38,0.82) 100%);' +
+        'border:1px solid rgba(176,208,255,0.24);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)' +
+      '}' +
+      '.atv-tv-title{font-size:2em;font-weight:800;margin:0 0 0.4em}' +
+      '.atv-tv-desc{font-size:1.08em;color:rgba(220,230,245,0.88);line-height:1.45;margin:0 0 1.4em}' +
+      '.atv-tv-actions{display:flex;gap:0.8em;flex-wrap:wrap}' +
+      '.atv-tv-btn{' +
+        'padding:0.75em 1.45em;border-radius:0.8em;background:rgba(255,255,255,0.14);border:1px solid rgba(176,208,255,0.22);' +
+        'color:#fff;font-size:1.05em;font-weight:600;cursor:pointer;transition:background-color .15s ease,color .15s ease,transform .15s ease' +
+      '}' +
+      '.atv-tv-btn.atv-focus{background:#fff;color:#0d1321;border-color:#fff;transform:scale(1.04);box-shadow:0 0 0 3px #ffb547}' +
+
+      // === НОВОГОДНЯЯ АНИМАЦИЯ (СНЕГ + ИСКРЫ, НИЖЕ ШАПКИ/НАСТРОЕК И СКРЫТО В ПЛЕЕРЕ) ===
+      '#' + SNOW_AMBIENT_ID + ',#' + HOLIDAY_BURST_ID + '{' +
+        'position:fixed;top:0;left:0;right:0;bottom:0;pointer-events:none;z-index:12;overflow:hidden' +
+      '}' +
+      'body.player--open #' + SNOW_AMBIENT_ID + ',body.player--open #' + HOLIDAY_BURST_ID + '{display:none!important}' +
+      '.atv-snow-flake{' +
+        'position:absolute;top:-14px;border-radius:50%;background:#fff;pointer-events:none;' +
+        'box-shadow:0 0 6px rgba(255,255,255,0.75);will-change:transform;animation:atv-snow-fall linear infinite' +
+      '}' +
+      '@keyframes atv-snow-fall{0%{transform:translate3d(0,0,0)}100%{transform:translate3d(42px,108vh,0)}}' +
+      '.atv-holiday-glow{' +
+        'position:absolute;top:0;left:0;right:0;height:28vh;' +
+        'background:radial-gradient(ellipse at 50% 0%,rgba(255,214,130,0.24) 0%,rgba(140,206,255,0.12) 45%,rgba(0,0,0,0) 78%);' +
+        'animation:atv-glow-fade 6s ease-out forwards' +
+      '}' +
+      '@keyframes atv-glow-fade{0%{opacity:0}18%{opacity:1}80%{opacity:0.85}100%{opacity:0}}' +
+      '.atv-sparkle{' +
+        'position:absolute;border-radius:50%;pointer-events:none;will-change:transform,opacity;' +
+        'animation:atv-sparkle-twinkle ease-in-out infinite' +
+      '}' +
+      '@keyframes atv-sparkle-twinkle{0%,100%{transform:scale(0.5);opacity:0.15}50%{transform:scale(1.35);opacity:0.95}}' +
+      '.atv-holiday-badge{' +
+        'position:fixed;top:5.6em;right:2.4em;z-index:14;padding:0.55em 1.1em;border-radius:0.85em;' +
+        'background:linear-gradient(135deg,rgba(26,58,96,0.88),rgba(48,34,82,0.88));' +
+        'border:1px solid rgba(255,215,130,0.55);color:#ffe4a8;font-size:1.02em;font-weight:700;' +
+        'box-shadow:0 10px 28px rgba(0,0,0,0.45);pointer-events:none;animation:atv-badge-pop 4.5s ease forwards' +
+      '}' +
+      '@keyframes atv-badge-pop{0%{opacity:0;transform:translateY(-10px)}12%{opacity:1;transform:translateY(0)}82%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-8px)}}';
 
     return css;
   }
@@ -494,12 +836,7 @@
         return;
       }
       if ($ && typeof $.ajax === 'function') {
-        $.ajax({
-          url: url,
-          dataType: 'json',
-          timeout: 8000,
-          success: handle
-        });
+        $.ajax({ url: url, dataType: 'json', timeout: 8000, success: handle });
       }
     });
   }
@@ -519,7 +856,6 @@
         bar.find('.atv-head-temp').text('…');
       }
       fetchWeather(cityKey, cityData, function (txt) {
-        // Защита от гонки при быстрой смене города
         if (String(getParam('ui_city', 'tbilisi')) === cityKey) {
           $('.' + TOPBAR_CLASS).find('.atv-head-temp').text(txt);
         }
@@ -556,7 +892,824 @@
   }
 
   // =========================================================================
-  // 3. TOPBAR MOUNTING, ACTIVE TAB SYNC & NATIVE LAMPA NAVIGATION
+  // 3. HOLIDAY DETECTION, ANIMATION & FESTIVE CHIME / CUSTOM AUDIO
+  // =========================================================================
+
+  function unlockAudio() {
+    safe(function () {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!sharedAudioCtx) sharedAudioCtx = new AC();
+      if (sharedAudioCtx.state === 'suspended' && typeof sharedAudioCtx.resume === 'function') {
+        sharedAudioCtx.resume();
+      }
+    });
+  }
+
+  function playFestiveChime() {
+    safe(function () {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!sharedAudioCtx) sharedAudioCtx = new AC();
+      var ac = sharedAudioCtx;
+      if (ac.state === 'suspended' && typeof ac.resume === 'function') {
+        ac.resume();
+      }
+
+      // Нежный хрустальный рождественский перезвон (glockenspiel, 1.7с, без робот-речи)
+      var notes = [
+        [659.25, 0.00, 0.22, 0.11], // E5
+        [659.25, 0.20, 0.22, 0.11], // E5
+        [659.25, 0.40, 0.36, 0.12], // E5
+        [659.25, 0.72, 0.18, 0.10], // E5
+        [783.99, 0.90, 0.22, 0.11], // G5
+        [523.25, 1.10, 0.24, 0.10], // C5
+        [587.33, 1.30, 0.20, 0.10], // D5
+        [659.25, 1.48, 0.55, 0.13], // E5
+        [1046.5, 1.48, 0.65, 0.05]  // C6 shimmer
+      ];
+
+      var now = ac.currentTime + 0.03;
+      for (var i = 0; i < notes.length; i++) {
+        var freq = notes[i][0];
+        var startOff = notes[i][1];
+        var dur = notes[i][2];
+        var vol = notes[i][3];
+
+        var osc = ac.createOscillator();
+        var osc2 = ac.createOscillator();
+        var gain = ac.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + startOff);
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(freq * 2, now + startOff);
+
+        var gain2 = ac.createGain();
+        gain2.gain.setValueAtTime(0.18, now + startOff);
+
+        gain.gain.setValueAtTime(0.0001, now + startOff);
+        gain.gain.linearRampToValueAtTime(vol, now + startOff + 0.018);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + startOff + dur);
+
+        osc.connect(gain);
+        osc2.connect(gain2);
+        gain2.connect(gain);
+        gain.connect(ac.destination);
+
+        osc.start(now + startOff);
+        osc2.start(now + startOff);
+        osc.stop(now + startOff + dur + 0.04);
+        osc2.stop(now + startOff + dur + 0.04);
+      }
+    });
+  }
+
+  function stopHolidaySound() {
+    safe(function () {
+      if (activeHolidayAudio) {
+        activeHolidayAudio.pause();
+        activeHolidayAudio = null;
+      }
+    });
+  }
+
+  function playHolidaySound() {
+    if (playerActive) return;
+    stopHolidaySound();
+
+    var playedCustom = false;
+    safe(function () {
+      if (typeof window.Audio === 'function' && BASE_URL) {
+        var audio = new Audio(BASE_URL + 'holiday.mp3');
+        audio.volume = 0.85;
+        activeHolidayAudio = audio;
+        var fellBack = false;
+        function fallback() {
+          if (fellBack) return;
+          fellBack = true;
+          if (activeHolidayAudio === audio) activeHolidayAudio = null;
+          playFestiveChime();
+        }
+        audio.onerror = fallback;
+        var p = audio.play();
+        playedCustom = true;
+        if (p && typeof p.catch === 'function') {
+          p.catch(fallback);
+        }
+      }
+    });
+    if (!playedCustom) playFestiveChime();
+  }
+
+  function applyAmbientSnow() {
+    safe(function () {
+      $('#' + SNOW_AMBIENT_ID).remove();
+      if (playerActive || !isNewYearActive()) return;
+      var layer = $('<div id="' + SNOW_AMBIENT_ID + '" aria-hidden="true"></div>');
+      for (var i = 0; i < 18; i++) {
+        var size = 3 + (i % 3);
+        $('<i class="atv-snow-flake"></i>')
+          .css({
+            left: ((i * 53 + 7) % 100) + '%',
+            width: size + 'px',
+            height: size + 'px',
+            opacity: (0.25 + (i % 4) * 0.1).toFixed(2),
+            animationDuration: (10 + ((i * 3) % 7)) + 's',
+            animationDelay: (-((i * 5) % 11)) + 's'
+          })
+          .appendTo(layer);
+      }
+      $('body').append(layer);
+    });
+  }
+
+  function clearHolidayBurst() {
+    if (holidayBurstTimer) {
+      clearTimeout(holidayBurstTimer);
+      holidayBurstTimer = null;
+    }
+    $('#' + HOLIDAY_BURST_ID).remove();
+    $('.atv-holiday-badge').remove();
+    stopHolidaySound();
+  }
+
+  function triggerHolidayCelebration(movieTitle) {
+    safe(function () {
+      if (playerActive) return;
+      clearHolidayBurst();
+
+      var layer = $('<div id="' + HOLIDAY_BURST_ID + '" aria-hidden="true"></div>');
+      layer.append('<div class="atv-holiday-glow"></div>');
+
+      for (var i = 0; i < 42; i++) {
+        var size = 4 + (i % 5);
+        $('<i class="atv-snow-flake"></i>')
+          .css({
+            left: ((i * 29 + 3) % 100) + '%',
+            width: size + 'px',
+            height: size + 'px',
+            opacity: (0.45 + (i % 5) * 0.11).toFixed(2),
+            animationDuration: (5.2 + ((i * 2.3) % 6.5)).toFixed(1) + 's',
+            animationDelay: (-((i * 0.9) % 5)).toFixed(1) + 's'
+          })
+          .appendTo(layer);
+      }
+
+      for (var s = 0; s < 16; s++) {
+        var spSize = 4 + (s % 4);
+        var isGold = s % 2 === 0;
+        $('<i class="atv-sparkle"></i>')
+          .css({
+            left: ((s * 37 + 6) % 94 + 3) + '%',
+            top: ((s * 23 + 8) % 55 + 6) + '%',
+            width: spSize + 'px',
+            height: spSize + 'px',
+            background: isGold ? '#ffd875' : '#bce6ff',
+            boxShadow: isGold ? '0 0 12px #ffcf5c' : '0 0 12px #9ad8ff',
+            animationDuration: (1.5 + (s % 4) * 0.45).toFixed(2) + 's',
+            animationDelay: ((s % 5) * 0.25).toFixed(2) + 's'
+          })
+          .appendTo(layer);
+      }
+
+      $('body').append(layer);
+
+      var badgeText = movieTitle ? '❄ Новогоднее настроение' : '❄ Новогодний эффект работает!';
+      $('body').append('<div class="atv-holiday-badge">' + escHtml(badgeText) + '</div>');
+
+      playHolidaySound();
+
+      // Автоматически убираем вспышку через 12с, чтобы не мешать чтению карточки
+      holidayBurstTimer = setTimeout(function () {
+        $('#' + HOLIDAY_BURST_ID).remove();
+        $('.atv-holiday-badge').remove();
+        holidayBurstTimer = null;
+      }, 12000);
+    });
+  }
+
+  function hasHolidayKeywords(kwObj) {
+    if (!kwObj) return false;
+    var list = [];
+    if (Array.isArray(kwObj)) list = kwObj;
+    else if (Array.isArray(kwObj.keywords)) list = kwObj.keywords;
+    else if (Array.isArray(kwObj.results)) list = kwObj.results;
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      if (!item) continue;
+      if (item.id && HOLIDAY_KW_IDS[item.id]) return true;
+      if (item.name && HOLIDAY_KW_NAME_RE.test(String(item.name))) return true;
+    }
+    return false;
+  }
+
+  function isHolidayCardSync(movie, data) {
+    if (!movie) return false;
+    var text = [
+      movie.title || '',
+      movie.name || '',
+      movie.original_title || '',
+      movie.original_name || '',
+      movie.tagline || '',
+      movie.overview || ''
+    ].join(' ');
+    if (HOLIDAY_TEXT_RE.test(text)) return true;
+    if (hasHolidayKeywords(movie.keywords)) return true;
+    if (data && hasHolidayKeywords(data.keywords)) return true;
+    return false;
+  }
+
+  function checkAndCelebrateMovie(movie, data, methodHint) {
+    if (!movie || !isNewYearActive()) return;
+    var movieId = movie.id || movie.title || movie.name || '';
+    var dedupKey = String(movieId);
+    var now = Date.now();
+    if (dedupKey && dedupKey === lastHolidayTriggeredKey && now - lastHolidayTriggeredAt < 4000) {
+      return;
+    }
+
+    function fire() {
+      var t = Date.now();
+      if (dedupKey && dedupKey === lastHolidayTriggeredKey && t - lastHolidayTriggeredAt < 4000) return;
+      lastHolidayTriggeredKey = dedupKey;
+      lastHolidayTriggeredAt = t;
+      triggerHolidayCelebration(movie.title || movie.name || '');
+    }
+
+    if (isHolidayCardSync(movie, data)) {
+      if (movie.id) holidayCache[String(movie.id)] = true;
+      fire();
+      return;
+    }
+
+    if (movie.id) {
+      var cacheKey = String(movie.id);
+      if (typeof holidayCache[cacheKey] === 'boolean') {
+        if (holidayCache[cacheKey]) fire();
+        return;
+      }
+      var method = methodHint || (movie.first_air_date || movie.original_name ? 'tv' : 'movie');
+      tmdbGet(method + '/' + movie.id + '/keywords', function (kwRes) {
+        var matched = hasHolidayKeywords(kwRes);
+        holidayCache[cacheKey] = matched;
+        if (matched) fire();
+      });
+    }
+  }
+
+  // =========================================================================
+  // 4. SHARED ROW NAVIGATOR FOR CUSTOM APPLE TV SCREENS (SEARCH & TV HUB)
+  // =========================================================================
+
+  function createRowNavigator(root, opts) {
+    opts = opts || {};
+    var rowIdx = 0;
+    var colIdx = 0;
+
+    function getRows() {
+      var rows = [];
+      root.find('[data-atv-row]').each(function () {
+        var items = $(this).find('[data-atv-focusable]');
+        if (items.length) rows.push({ el: $(this), items: items });
+      });
+      return rows;
+    }
+
+    function focusCurrent() {
+      root.find('.atv-focus').removeClass('atv-focus');
+      var rows = getRows();
+      if (!rows.length) return null;
+      if (rowIdx < 0) rowIdx = 0;
+      if (rowIdx >= rows.length) rowIdx = rows.length - 1;
+      var items = rows[rowIdx].items;
+      if (colIdx < 0) colIdx = 0;
+      if (colIdx >= items.length) colIdx = items.length - 1;
+      var target = items.eq(colIdx);
+      target.addClass('atv-focus');
+
+      safe(function () {
+        var node = target[0];
+        if (node && typeof node.scrollIntoView === 'function') {
+          node.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+        }
+      });
+      return target;
+    }
+
+    function bind() {
+      Lampa.Controller.add('content', {
+        toggle: function () {
+          focusCurrent();
+        },
+        left: function () {
+          var rows = getRows();
+          if (!rows.length) return;
+          if (colIdx > 0) {
+            colIdx--;
+            focusCurrent();
+          } else {
+            root.find('.atv-focus').removeClass('atv-focus');
+            Lampa.Controller.toggle('menu');
+          }
+        },
+        right: function () {
+          var rows = getRows();
+          if (!rows.length) return;
+          if (colIdx < rows[rowIdx].items.length - 1) {
+            colIdx++;
+            focusCurrent();
+          }
+        },
+        up: function () {
+          if (rowIdx > 0) {
+            rowIdx--;
+            focusCurrent();
+          } else {
+            root.find('.atv-focus').removeClass('atv-focus');
+            Lampa.Controller.toggle('head');
+          }
+        },
+        down: function () {
+          var rows = getRows();
+          if (rowIdx < rows.length - 1) {
+            rowIdx++;
+            focusCurrent();
+          }
+        },
+        enter: function () {
+          unlockAudio();
+          var cur = root.find('.atv-focus').first();
+          if (cur.length) cur.trigger('atv:enter');
+        },
+        back: function () {
+          if (opts.onBack) opts.onBack();
+          else Lampa.Activity.backward();
+        }
+      });
+      Lampa.Controller.toggle('content');
+    }
+
+    root.on('click', '[data-atv-focusable]', function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      unlockAudio();
+      var clicked = $(this);
+      var rows = getRows();
+      for (var r = 0; r < rows.length; r++) {
+        var idx = rows[r].items.index(clicked);
+        if (idx >= 0) {
+          rowIdx = r;
+          colIdx = idx;
+          break;
+        }
+      }
+      focusCurrent();
+      clicked.trigger('atv:enter');
+    });
+
+    return {
+      bind: bind,
+      focus: focusCurrent,
+      setPos: function (r, c) { rowIdx = r; colIdx = c; }
+    };
+  }
+
+  // =========================================================================
+  // 5. APPLE TV SEARCH COMPONENT (atv_search — EXACTLY LIKE PHOTO MOCKUP)
+  // =========================================================================
+
+  function getSearchHistory() {
+    var list = safe(function () {
+      var raw = Lampa.Storage.get('search_history', []);
+      return Array.isArray(raw) ? raw : [];
+    }, []);
+    // В Lampa свежие запросы лежат в конце массива — показываем их первыми
+    var clean = [];
+    for (var i = list.length - 1; i >= 0; i--) {
+      var q = String(list[i] || '').trim();
+      if (q && clean.indexOf(q) === -1) clean.push(q);
+      if (clean.length >= 8) break;
+    }
+    return clean;
+  }
+
+  function saveSearchQuery(q) {
+    var text = String(q || '').trim();
+    if (!text) return;
+    safe(function () {
+      var raw = Lampa.Storage.get('search_history', []);
+      if (!Array.isArray(raw)) raw = [];
+      var filtered = [];
+      for (var i = 0; i < raw.length; i++) {
+        if (String(raw[i] || '').trim().toLowerCase() !== text.toLowerCase()) {
+          filtered.push(raw[i]);
+        }
+      }
+      filtered.push(text);
+      if (filtered.length > 30) filtered = filtered.slice(filtered.length - 30);
+      Lampa.Storage.set('search_history', filtered);
+    });
+  }
+
+  function clearSearchHistory() {
+    safe(function () {
+      Lampa.Storage.set('search_history', []);
+    });
+  }
+
+  function AtvSearchComponent() {
+    var root = $('<div class="atv-search-page"></div>');
+    var query = '';
+    var layout = 'ru';
+    var searchTimer = null;
+    var lastReqId = 0;
+    var nav = null;
+
+    function openCard(card) {
+      if (!card) return;
+      if (query.trim()) saveSearchQuery(query.trim());
+      var method = card.media_type === 'tv' || card.first_air_date || card.original_name ? 'tv' : 'movie';
+      Lampa.Activity.push({
+        url: '',
+        component: 'full',
+        id: card.id,
+        method: method,
+        card: card,
+        source: 'tmdb'
+      });
+    }
+
+    function openNativeInput() {
+      safe(function () {
+        if (window.Lampa && Lampa.Input && typeof Lampa.Input.edit === 'function') {
+          Lampa.Input.edit(
+            {
+              title: 'Поиск фильмов и сериалов',
+              value: query,
+              free: true,
+              nosave: true
+            },
+            function (val) {
+              query = String(val || '');
+              if (query.trim().length >= 2) {
+                saveSearchQuery(query.trim());
+                renderRecent();
+              }
+              renderInput();
+              scheduleSearch(true);
+              if (nav) nav.bind();
+            }
+          );
+        } else if (window.Lampa && Lampa.Noty) {
+          Lampa.Noty.show('Используйте экранную клавиатуру ниже');
+        }
+      });
+    }
+
+    function renderInput() {
+      var box = root.find('.atv-s-input');
+      if (query) {
+        box.html('<span>' + escHtml(query) + '</span><span class="atv-s-caret"></span>');
+      } else {
+        box.html('<span class="atv-s-placeholder">Введите название фильма или сериала...</span><span class="atv-s-caret"></span>');
+      }
+    }
+
+    function renderKeyboard() {
+      var kb = root.find('.atv-kb');
+      kb.empty();
+      var rows = KB_LAYOUTS[layout] || KB_LAYOUTS.ru;
+
+      for (var r = 0; r < rows.length; r++) {
+        var rowEl = $('<div class="atv-kb-row" data-atv-row="kb"></div>');
+        var keys = rows[r];
+        for (var k = 0; k < keys.length; k++) {
+          var item = keys[k];
+          var isObj = typeof item === 'object';
+          var keyId = isObj ? item.k : item;
+          var label = isObj ? item.label : item;
+          var extraCls = isObj && item.cls ? ' ' + item.cls : '';
+          var btn = $(
+            '<div class="atv-kb-key' + extraCls + '" data-atv-focusable="1" data-k="' + escHtml(keyId) + '">' +
+              escHtml(label) +
+            '</div>'
+          );
+          (function (code) {
+            btn.on('atv:enter', function () { handleKey(code); });
+          })(keyId);
+          rowEl.append(btn);
+        }
+        kb.append(rowEl);
+      }
+    }
+
+    function renderRecent() {
+      var wrap = root.find('.atv-s-recent');
+      wrap.empty();
+      var list = getSearchHistory();
+      wrap.append('<span class="atv-s-recent-label">Недавние:</span>');
+      if (!list.length) {
+        wrap.append('<span style="opacity:0.55;font-size:0.95em">История пока пуста</span>');
+        return;
+      }
+      for (var i = 0; i < list.length; i++) {
+        var term = list[i];
+        var chip = $('<div class="atv-s-chip" data-atv-focusable="1">' + escHtml(term) + '</div>');
+        (function (t) {
+          chip.on('atv:enter', function () {
+            query = t;
+            renderInput();
+            scheduleSearch(true);
+          });
+        })(term);
+        wrap.append(chip);
+      }
+      var clr = $('<div class="atv-s-chip atv-s-chip--muted" data-atv-focusable="1">Очистить</div>');
+      clr.on('atv:enter', function () {
+        clearSearchHistory();
+        renderRecent();
+        if (nav) nav.focus();
+      });
+      wrap.append(clr);
+    }
+
+    function buildResultCard(card) {
+      var title = card.title || card.name || card.original_title || card.original_name || 'Без названия';
+      var date = card.release_date || card.first_air_date || '';
+      var year = date ? String(date).slice(0, 4) : '';
+      var typeLbl = card.media_type === 'tv' || card.first_air_date ? 'Сериал' : 'Фильм';
+      var meta = [year, typeLbl].filter(Boolean).join(' • ');
+      var rate = card.vote_average ? Number(card.vote_average).toFixed(1) : '';
+      var imgUrl = getImgUrl(card.poster_path || card.backdrop_path, 'w342');
+
+      var el = $(
+        '<div class="atv-s-card" data-atv-focusable="1">' +
+          '<div class="atv-s-card__box">' +
+            (rate && rate !== '0.0' ? '<span class="atv-s-card__rate">' + escHtml(rate) + '</span>' : '') +
+            '<div class="atv-s-card__title">' + escHtml(title) + '</div>' +
+            (meta ? '<div class="atv-s-card__meta">' + escHtml(meta) + '</div>' : '') +
+          '</div>' +
+        '</div>'
+      );
+
+      var box = el.find('.atv-s-card__box');
+      box.css('background-color', cardColorFallback(card));
+      if (imgUrl) {
+        var img = $('<img class="atv-s-card__img" alt="" />');
+        img.on('error', function () { $(this).remove(); });
+        img.attr('src', imgUrl);
+        box.prepend(img);
+      }
+
+      el.on('atv:enter', function () { openCard(card); });
+      return el;
+    }
+
+    function renderResults(items, statusText) {
+      root.find('.atv-s-status').text(statusText || '');
+      var box = root.find('.atv-s-results');
+      box.empty();
+      if (!items || !items.length) return;
+
+      var perRow = 7;
+      for (var i = 0; i < items.length; i += perRow) {
+        var rowEl = $('<div class="atv-s-card-row" data-atv-row="results"></div>');
+        var end = Math.min(i + perRow, items.length);
+        for (var j = i; j < end; j++) {
+          rowEl.append(buildResultCard(items[j]));
+        }
+        box.append(rowEl);
+      }
+    }
+
+    function runSearch(qText) {
+      var trimmed = String(qText || '').trim();
+      if (trimmed.length < 2) {
+        renderResults([], 'Начните вводить название фильма или выберите из недавних');
+        return;
+      }
+      var reqId = ++lastReqId;
+      root.find('.atv-s-status').text('Поиск «' + trimmed + '»...');
+
+      tmdbGet(
+        'search/multi?query=' + encodeURIComponent(trimmed) + '&include_adult=false&page=1',
+        function (res) {
+          if (reqId !== lastReqId) return;
+          var raw = (res && res.results) || [];
+          var filtered = [];
+          for (var i = 0; i < raw.length; i++) {
+            var it = raw[i];
+            if (!it) continue;
+            if (it.media_type === 'person') continue;
+            filtered.push(it);
+          }
+          if (!filtered.length) {
+            renderResults([], 'По запросу «' + trimmed + '» ничего не найдено');
+          } else {
+            renderResults(filtered.slice(0, 21), 'Найдено: ' + filtered.length);
+          }
+        },
+        function () {
+          if (reqId !== lastReqId) return;
+          renderResults([], 'Не удалось выполнить поиск (проверьте интернет или TMDB)');
+        }
+      );
+    }
+
+    function scheduleSearch(immediate) {
+      if (searchTimer) {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+      }
+      if (immediate) {
+        runSearch(query);
+      } else {
+        searchTimer = setTimeout(function () {
+          runSearch(query);
+        }, 320);
+      }
+    }
+
+    function handleKey(code) {
+      if (code === 'mode:ru') {
+        layout = 'ru';
+        renderKeyboard();
+        if (nav) nav.focus();
+      } else if (code === 'mode:en') {
+        layout = 'en';
+        renderKeyboard();
+        if (nav) nav.focus();
+      } else if (code === 'mode:num') {
+        layout = 'num';
+        renderKeyboard();
+        if (nav) nav.focus();
+      } else if (code === 'space') {
+        query += ' ';
+        renderInput();
+        scheduleSearch(false);
+      } else if (code === 'back') {
+        query = query.slice(0, -1);
+        renderInput();
+        scheduleSearch(false);
+      } else if (code === 'clear') {
+        query = '';
+        renderInput();
+        scheduleSearch(true);
+      } else {
+        query += code;
+        renderInput();
+        scheduleSearch(false);
+      }
+    }
+
+    this.create = function () {
+      if (this.activity && this.activity.loader) this.activity.loader(false);
+      root.html(
+        '<div class="atv-s-top" data-atv-row="top">' +
+          '<div class="atv-s-input" data-atv-focusable="1"></div>' +
+          '<div class="atv-s-voice" data-atv-focusable="1">Голосовой поиск</div>' +
+        '</div>' +
+        '<div class="atv-kb"></div>' +
+        '<div class="atv-s-recent" data-atv-row="recent"></div>' +
+        '<div class="atv-s-status"></div>' +
+        '<div class="atv-s-results"></div>'
+      );
+
+      root.find('.atv-s-input').on('atv:enter', openNativeInput);
+      root.find('.atv-s-voice').on('atv:enter', openNativeInput);
+
+      renderInput();
+      renderKeyboard();
+      renderRecent();
+      renderResults([], 'Начните вводить название фильма или выберите из недавних');
+
+      nav = createRowNavigator(root);
+      // Ставим фокус сразу на первый ряд клавиатуры (как удобно с пульта)
+      nav.setPos(1, 0);
+      return this.render();
+    };
+
+    this.start = function () {
+      if (this.activity && this.activity.loader) this.activity.loader(false);
+      activeTab = 'search';
+      overlayTab = '';
+      paintActiveTab();
+      if (nav) nav.bind();
+    };
+
+    this.pause = function () {};
+    this.stop = function () {};
+    this.render = function () { return root; };
+    this.destroy = function () {
+      if (searchTimer) clearTimeout(searchTimer);
+      root.remove();
+    };
+  }
+
+  // =========================================================================
+  // 6. TV / IPTV HUB COMPONENT (atv_tv — FALLBACK IF NO IPTV PLUGIN ACTIVE)
+  // =========================================================================
+
+  function findInstalledIptvMenuItem() {
+    var found = null;
+    safe(function () {
+      var byAction = $('.menu .menu__item[data-action="iptv"], .menu .menu__item[data-action*="iptv"]').first();
+      if (byAction.length) {
+        found = byAction;
+        return;
+      }
+      $('.menu .menu__item').each(function () {
+        if (found) return;
+        var el = $(this);
+        var txt = String(el.find('.menu__text').text() || el.text() || '').trim();
+        if (/^iptv$|^tv$|^тв$|телевид|каналы/i.test(txt)) {
+          found = el;
+        }
+      });
+    });
+    return found;
+  }
+
+  function openTvTab() {
+    activeTab = 'iptv';
+    overlayTab = '';
+    paintActiveTab();
+
+    // 1. Если установлен плагин IPTV (например @lampa IPTV) — запускаем его пункт меню напрямую
+    var menuItem = findInstalledIptvMenuItem();
+    if (menuItem && menuItem.length) {
+      menuItem.trigger('hover:enter');
+      return;
+    }
+
+    // 2. Если зарегистрирован компонент iptv — открываем его
+    var hasIptvComp = safe(function () {
+      return !!(window.Lampa && Lampa.Component && typeof Lampa.Component.get === 'function' && Lampa.Component.get('iptv'));
+    }, false);
+    if (hasIptvComp) {
+      Lampa.Activity.push({ url: '', title: 'TV (IPTV)', component: 'iptv', page: 1 });
+      return;
+    }
+
+    // 3. Иначе открываем аккуратный экран TV с кнопками настройки IPTV
+    Lampa.Activity.push({ url: '', title: 'TV (IPTV)', component: 'atv_tv', page: 1 });
+  }
+
+  function AtvTvComponent() {
+    var root = $('<div class="atv-tv-page"></div>');
+    var nav = null;
+
+    this.create = function () {
+      if (this.activity && this.activity.loader) this.activity.loader(false);
+      root.html(
+        '<div class="atv-tv-card">' +
+          '<h2 class="atv-tv-title">TV / IPTV</h2>' +
+          '<p class="atv-tv-desc">Эта вкладка предназначена для ваших IPTV-каналов и плейлистов. ' +
+          'Как только вы подключите IPTV-плагин (например, «@lampa IPTV» в Расширениях), нажатие на «TV» сверху будет сразу открывать список каналов.</p>' +
+          '<div class="atv-tv-actions" data-atv-row="actions">' +
+            '<div class="atv-tv-btn atv-tv-ext" data-atv-focusable="1">Открыть Настройки → Расширения</div>' +
+            '<div class="atv-tv-btn atv-tv-menu" data-atv-focusable="1">Открыть левое меню Lampa</div>' +
+          '</div>' +
+        '</div>'
+      );
+
+      root.find('.atv-tv-ext').on('atv:enter', function () {
+        safe(function () {
+          if (window.Lampa && Lampa.Settings && typeof Lampa.Settings.create === 'function') {
+            Lampa.Controller.toggle('settings');
+            setTimeout(function () {
+              try { Lampa.Settings.create('plugins'); } catch (e) {}
+            }, 60);
+          } else {
+            Lampa.Controller.toggle('settings');
+          }
+        });
+      });
+
+      root.find('.atv-tv-menu').on('atv:enter', function () {
+        safe(function () { Lampa.Controller.toggle('menu'); });
+      });
+
+      nav = createRowNavigator(root);
+      return this.render();
+    };
+
+    this.start = function () {
+      if (this.activity && this.activity.loader) this.activity.loader(false);
+      activeTab = 'iptv';
+      overlayTab = '';
+      paintActiveTab();
+      if (nav) nav.bind();
+    };
+
+    this.pause = function () {};
+    this.stop = function () {};
+    this.render = function () { return root; };
+    this.destroy = function () { root.remove(); };
+  }
+
+  // =========================================================================
+  // 7. TOPBAR MOUNTING, ACTIVE TAB SYNC & NATIVE LAMPA NAVIGATION
   // =========================================================================
 
   function paintActiveTab() {
@@ -569,8 +1722,11 @@
 
   function detectTabFromObject(obj) {
     if (!obj) return '';
-    var comp = obj.component || '';
+    var comp = String(obj.component || '');
+    var title = String(obj.title || '');
     if (comp === 'main') return 'main';
+    if (comp === 'atv_search') return 'search';
+    if (comp === 'atv_tv' || comp.indexOf('iptv') >= 0 || /\biptv\b/i.test(title)) return 'iptv';
     if (comp === 'category' || comp === 'category_full') {
       if (String(obj.genres) === '16') return 'cartoon';
       if (obj.url === 'tv') return 'tv';
@@ -629,6 +1785,7 @@
   }
 
   function handleTabEnter(tabId) {
+    unlockAudio();
     safe(function () {
       var src = activeSource();
       var srcLabel = String(src).toUpperCase();
@@ -666,6 +1823,8 @@
           title: tr('menu_multmovie', 'Мультфильмы') + ' - ' + srcLabel,
           source: src
         });
+      } else if (tabId === 'iptv') {
+        openTvTab();
       } else if (tabId === 'my') {
         withParental('bookmarks', function () {
           activeTab = 'my';
@@ -674,12 +1833,24 @@
           openRoute('bookmarks', { title: tr('settings_input_links', 'Закладки') });
         });
       } else if (tabId === 'search') {
-        overlayTab = 'search';
-        paintActiveTab();
-        if (window.Lampa && Lampa.Search && typeof Lampa.Search.open === 'function') {
-          Lampa.Search.open();
-        } else if (window.Lampa && Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
-          Lampa.Controller.toggle('search');
+        if (isOn('ui_enabled', true) && isOn('ui_search_on', true)) {
+          activeTab = 'search';
+          overlayTab = '';
+          paintActiveTab();
+          var cur = Lampa.Activity && Lampa.Activity.active ? Lampa.Activity.active() : null;
+          if (cur && cur.component === 'atv_search') {
+            Lampa.Controller.toggle('content');
+          } else {
+            Lampa.Activity.push({ url: '', title: 'Поиск', component: 'atv_search', page: 1 });
+          }
+        } else {
+          overlayTab = 'search';
+          paintActiveTab();
+          if (window.Lampa && Lampa.Search && typeof Lampa.Search.open === 'function') {
+            Lampa.Search.open();
+          } else if (window.Lampa && Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
+            Lampa.Controller.toggle('search');
+          }
         }
       } else if (tabId === 'settings') {
         withParental('settings', function () {
@@ -755,6 +1926,7 @@
       var topbarOn = designOn && isOn('ui_topbar_on', true);
 
       applyThemeStyles(overrideGlass);
+      applyAmbientSnow();
 
       if (topbarOn) {
         mountTopbar();
@@ -767,7 +1939,7 @@
   }
 
   // =========================================================================
-  // 4. MANUAL DIAGNOSTIC MODAL (FROM STAGE 0 — ON DEMAND ONLY)
+  // 8. MANUAL DIAGNOSTIC MODAL (ON DEMAND FROM SETTINGS)
   // =========================================================================
 
   function injectDiagStyles() {
@@ -782,16 +1954,7 @@
       '.atv-d-val{flex:1;color:#d0d8e8;font-size:0.92em}' +
       '.atv-d-ok{color:#58e68d;font-weight:700}' +
       '.atv-d-warn{color:#ffb547;font-weight:700}' +
-      '.atv-d-err{color:#ff7675;font-weight:700}' +
-      '.atv-d-samples{display:flex;align-items:center;gap:1em;margin-top:0.85em;flex-wrap:wrap}' +
-      '.atv-d-blur-box{position:relative;width:13em;height:3.2em;border-radius:0.7em;overflow:hidden;background:linear-gradient(120deg,#ff6b6b 0%,#ffb547 50%,#4d96ff 100%);display:flex;align-items:center;justify-content:center}' +
-      '.atv-d-blur-glass{position:absolute;inset:0.35em;border-radius:0.5em;background:rgba(15,20,32,0.42);border:1px solid rgba(255,255,255,0.35);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);display:flex;align-items:center;justify-content:center;font-size:0.78em;font-weight:700;color:#fff}' +
-      '.atv-d-anim-box{display:flex;align-items:center;gap:0.55em;padding:0.55em 0.9em;border-radius:0.65em;background:rgba(255,255,255,0.07);font-size:0.84em}' +
-      '.atv-d-pulse{width:0.85em;height:0.85em;border-radius:50%;background:#58e68d;animation:atv-d-pulse-kf 1.2s ease-in-out infinite}' +
-      '@keyframes atv-d-pulse-kf{0%,100%{transform:scale(0.8);opacity:0.45}50%{transform:scale(1.25);opacity:1}}' +
-      '.atv-d-yt-box{width:9.5em;height:3.2em;border-radius:0.55em;overflow:hidden;background:#000;border:1px solid rgba(255,255,255,0.18);position:relative}' +
-      '.atv-d-yt-box iframe{width:100%;height:100%;border:0;display:block}' +
-      '.atv-d-hint{margin-top:0.8em;font-size:0.82em;color:#9aa7bd}';
+      '.atv-d-err{color:#ff7675;font-weight:700}';
     $('head').append('<style id="' + DIAG_STYLE_ID + '">' + css + '</style>');
   }
 
@@ -799,201 +1962,6 @@
     var cls = kind === 'ok' ? 'atv-d-ok' : (kind === 'warn' ? 'atv-d-warn' : 'atv-d-err');
     var icon = kind === 'ok' ? 'OK' : (kind === 'warn' ? 'ОГРАН.' : 'НЕТ');
     return '<span class="' + cls + '">[' + icon + ']</span> ' + escHtml(text);
-  }
-
-  function checkBlur() {
-    return safe(function () {
-      var std = !!(window.CSS && CSS.supports && CSS.supports('backdrop-filter', 'blur(10px)'));
-      var wk = !!(window.CSS && CSS.supports && CSS.supports('-webkit-backdrop-filter', 'blur(10px)'));
-      if (std || wk) {
-        return diagBadge('ok', 'Поддерживается (' + (std ? 'standard' : '') + (std && wk ? ' + ' : '') + (wk ? '-webkit' : '') + ')');
-      }
-      return diagBadge('err', 'backdrop-filter не поддерживается');
-    }, diagBadge('err', 'Ошибка проверки blur'));
-  }
-
-  function checkAnimations() {
-    return safe(function () {
-      var s = document.createElement('div').style;
-      var anim = ('animationName' in s) || ('webkitAnimationName' in s);
-      var trans = ('transition' in s) || ('webkitTransition' in s);
-      var raf = typeof window.requestAnimationFrame === 'function';
-      if (anim && trans) return diagBadge('ok', '@keyframes + transition' + (raf ? ' + rAF' : ''));
-      return diagBadge('warn', 'anim=' + anim + ', transition=' + trans);
-    }, diagBadge('err', 'Ошибка проверки анимаций'));
-  }
-
-  function checkSpeech(cell) {
-    safe(function () {
-      if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
-        cell.html(diagBadge('err', 'window.speechSynthesis недоступен'));
-        return;
-      }
-      var list = safe(function () { return window.speechSynthesis.getVoices() || []; }, []);
-      var ru = 0;
-      for (var i = 0; i < list.length; i++) {
-        if (list[i] && list[i].lang && String(list[i].lang).toLowerCase().indexOf('ru') === 0) ru++;
-      }
-      if (list.length > 0) cell.html(diagBadge('ok', 'API есть, голосов: ' + list.length + ' (RU: ' + ru + ')'));
-      else cell.html(diagBadge('warn', 'API есть, голосов пока 0'));
-    });
-  }
-
-  function checkAutoplay(cell) {
-    safe(function () {
-      if (typeof window.Audio !== 'function') {
-        cell.html(diagBadge('err', 'HTML5 Audio недоступен'));
-        return;
-      }
-      var res = { muted: '...', unmuted: '...', ctx: 'нет' };
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) {
-        safe(function () {
-          var ac = new AC();
-          res.ctx = ac.state || 'ok';
-          if (ac.close) ac.close();
-        });
-      }
-      function render() {
-        var kind = res.unmuted === 'OK' ? 'ok' : (res.muted === 'OK' ? 'warn' : 'err');
-        cell.html(diagBadge(kind, 'без звука: ' + res.muted + ' | со звуком: ' + res.unmuted + ' | AudioCtx: ' + res.ctx));
-      }
-      function runPlay(isMuted, key) {
-        safe(function () {
-          var a = new Audio(SILENT_WAV);
-          a.muted = isMuted;
-          a.volume = isMuted ? 0 : 0.01;
-          var p = a.play();
-          if (p && typeof p.then === 'function') {
-            p.then(function () {
-              res[key] = 'OK';
-              try { a.pause(); } catch (e) {}
-              render();
-            }).catch(function (err) {
-              res[key] = 'BLOCK (' + (err && err.name ? err.name : 'denied') + ')';
-              render();
-            });
-          } else {
-            res[key] = 'OK (sync)';
-            render();
-          }
-        });
-      }
-      render();
-      runPlay(true, 'muted');
-      runPlay(false, 'unmuted');
-    });
-  }
-
-  function checkYouTube(cell, ytBox) {
-    safe(function () {
-      var settled = false;
-      var url = 'https://www.youtube-nocookie.com/embed/' + YT_TEST_ID + '?autoplay=1&mute=1&playsinline=1&controls=0&rel=0';
-      var iframe = document.createElement('iframe');
-      iframe.setAttribute('src', url);
-      iframe.setAttribute('allow', 'autoplay; encrypted-media');
-      iframe.setAttribute('allowfullscreen', '');
-      var timer = setTimeout(function () {
-        if (settled) return;
-        settled = true;
-        cell.html(diagBadge('warn', 'Таймаут 6с'));
-      }, 6000);
-      iframe.onload = function () {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        cell.html(diagBadge('ok', 'iframe загружен'));
-      };
-      iframe.onerror = function () {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        cell.html(diagBadge('err', 'Ошибка загрузки iframe'));
-      };
-      ytBox.empty().append(iframe);
-      cell.html(diagBadge('warn', 'Загрузка...'));
-    });
-  }
-
-  function checkTmdbApi(cell) {
-    safe(function () {
-      var hasApi = !!(window.Lampa && Lampa.TMDB && typeof Lampa.TMDB.api === 'function');
-      var key = safe(function () { return Lampa.TMDB.key(); }, '') || '4ef0d7355d9ffb5151e987764708ce96';
-      var reqUrl = hasApi
-        ? Lampa.TMDB.api('movie/popular?api_key=' + encodeURIComponent(key) + '&language=ru&page=1')
-        : 'https://api.themoviedb.org/3/movie/popular?api_key=' + encodeURIComponent(key) + '&language=ru&page=1';
-      if (window.Lampa && Lampa.Reguest) {
-        var net = new Lampa.Reguest();
-        net.timeout(7000);
-        net.silent(
-          reqUrl,
-          function (data) {
-            var count = data && data.results ? data.results.length : 0;
-            cell.html(count > 0 ? diagBadge('ok', 'TMDB отвечает (' + count + ' фильмов)') : diagBadge('warn', 'TMDB ответил пусто'));
-          },
-          function () { cell.html(diagBadge('err', 'TMDB запрос не прошёл')); }
-        );
-      } else {
-        cell.html(diagBadge('err', 'Lampa.Reguest недоступен'));
-      }
-    });
-  }
-
-  function checkLampaApis() {
-    var names = [
-      ['SettingsApi', function () { return !!(Lampa.SettingsApi && Lampa.SettingsApi.addParam); }],
-      ['Router', function () { return !!(Lampa.Router && Lampa.Router.call); }],
-      ['Search', function () { return !!(Lampa.Search && Lampa.Search.open); }],
-      ['Modal', function () { return !!(Lampa.Modal && Lampa.Modal.open); }],
-      ['Noty', function () { return !!(Lampa.Noty && Lampa.Noty.show); }],
-      ['Controller', function () { return !!(Lampa.Controller && Lampa.Controller.toggle); }],
-      ['Head', function () { return $('.head').length > 0; }],
-      ['Menu', function () { return $('.menu').length > 0; }]
-    ];
-    var okList = [];
-    var missList = [];
-    for (var i = 0; i < names.length; i++) {
-      if (safe(names[i][1], false)) okList.push(names[i][0]);
-      else missList.push(names[i][0]);
-    }
-    if (!missList.length) return diagBadge('ok', 'Все на месте (' + okList.join(', ') + ')');
-    return diagBadge('warn', 'Есть: ' + okList.join(', ') + ' | Нет: ' + missList.join(', '));
-  }
-
-  function runManualAudioSpeechTest(cellAudio, cellSpeech) {
-    safe(function () {
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) {
-        var ac = new AC();
-        var osc = ac.createOscillator();
-        var gain = ac.createGain();
-        osc.type = 'sine';
-        osc.frequency.value = 523.25;
-        gain.gain.value = 0.08;
-        osc.connect(gain);
-        gain.connect(ac.destination);
-        osc.start();
-        setTimeout(function () {
-          try { osc.stop(); ac.close(); } catch (e) {}
-        }, 180);
-        cellAudio.html(diagBadge('ok', 'После OK: WebAudio запущен (state=' + ac.state + ')'));
-      } else {
-        new Audio(SILENT_WAV).play();
-        cellAudio.html(diagBadge('ok', 'После OK: HTML5 Audio запущен'));
-      }
-    });
-    safe(function () {
-      if (window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function') {
-        window.speechSynthesis.cancel();
-        var u = new SpeechSynthesisUtterance('Тест речи');
-        u.lang = 'ru-RU';
-        u.onstart = function () { cellSpeech.html(diagBadge('ok', 'Речь воспроизведена')); };
-        u.onerror = function (ev) { cellSpeech.html(diagBadge('err', 'Ошибка речи: ' + (ev && ev.error ? ev.error : 'unknown'))); };
-        window.speechSynthesis.speak(u);
-      } else {
-        cellSpeech.html(diagBadge('err', 'SpeechSynthesis отсутствует'));
-      }
-    });
   }
 
   function openDiagnosticModal() {
@@ -1004,43 +1972,20 @@
     }, 'content');
 
     var platform = safe(function () { return Lampa.Platform.get() || 'noname'; }, '?');
-    var screenType = safe(function () { return Lampa.Platform.screen('tv') ? 'tv' : 'mobile'; }, '?');
     var appVer = safe(function () { return (Lampa.Manifest && Lampa.Manifest.app_version) || '?'; }, '?');
-    var winSize = window.innerWidth + 'x' + window.innerHeight + ' (DPR ' + (window.devicePixelRatio || 1) + ')';
+    var iptvEl = findInstalledIptvMenuItem();
 
     var content = $(
       '<div class="atv-d-wrap">' +
-        '<div class="atv-d-banner">Новый интерфейс — Версия ' + PLUGIN_VERSION + ' (Этап 1: тема и верхняя строка)</div>' +
-        '<div class="atv-d-meta">' +
-          'Платформа: <b>' + escHtml(platform) + '</b> | Экран: <b>' + escHtml(screenType) + '</b> | ' +
-          'Lampa: <b>' + escHtml(appVer) + '</b> | Окно: <b>' + escHtml(winSize) + '</b>' +
-        '</div>' +
+        '<div class="atv-d-banner">Новый интерфейс — Версия ' + PLUGIN_VERSION + ' (TV/IPTV + Поиск + Новый год)</div>' +
+        '<div class="atv-d-meta">Платформа: <b>' + escHtml(platform) + '</b> | Lampa: <b>' + escHtml(appVer) + '</b> | Окно: <b>' + window.innerWidth + 'x' + window.innerHeight + '</b></div>' +
         '<div class="atv-d-list">' +
-          '<div class="atv-d-row"><div class="atv-d-label">1. Blur (стекло)</div><div class="atv-d-val" data-k="blur"></div></div>' +
-          '<div class="atv-d-row"><div class="atv-d-label">2. CSS-анимации</div><div class="atv-d-val" data-k="anim"></div></div>' +
-          '<div class="atv-d-row"><div class="atv-d-label">3. YouTube-трейлер</div><div class="atv-d-val" data-k="yt"></div></div>' +
-          '<div class="atv-d-row"><div class="atv-d-label">4. Автозвук</div><div class="atv-d-val" data-k="audio"></div></div>' +
-          '<div class="atv-d-row"><div class="atv-d-label">5. Синтез речи</div><div class="atv-d-val" data-k="speech"></div></div>' +
-          '<div class="atv-d-row"><div class="atv-d-label">6. TMDB API</div><div class="atv-d-val" data-k="tmdb"></div></div>' +
-          '<div class="atv-d-row"><div class="atv-d-label">7. Lampa API</div><div class="atv-d-val" data-k="lampa"></div></div>' +
-        '</div>' +
-        '<div class="atv-d-samples">' +
-          '<div class="atv-d-blur-box"><div class="atv-d-blur-glass">Тест Blur (14px)</div></div>' +
-          '<div class="atv-d-anim-box"><span class="atv-d-pulse"></span><span>Пульсация CSS</span></div>' +
-          '<div class="atv-d-yt-box" data-k="ytbox"></div>' +
+          '<div class="atv-d-row"><div class="atv-d-label">IPTV в меню</div><div class="atv-d-val">' + (iptvEl ? diagBadge('ok', 'Найден пункт: ' + (iptvEl.text() || '').trim()) : diagBadge('warn', 'Пункт IPTV в меню не найден (откроется экран TV)')) + '</div></div>' +
+          '<div class="atv-d-row"><div class="atv-d-label">Новогодний режим</div><div class="atv-d-val">' + (isNewYearActive() ? diagBadge('ok', 'Активен (снег + мелодия на новогодних фильмах)') : diagBadge('warn', 'Выключен или вне сезона')) + '</div></div>' +
+          '<div class="atv-d-row"><div class="atv-d-label">История поиска</div><div class="atv-d-val">' + diagBadge('ok', 'Запросов в памяти: ' + getSearchHistory().length) + '</div></div>' +
         '</div>' +
       '</div>'
     );
-
-    content.find('[data-k="blur"]').html(checkBlur());
-    content.find('[data-k="anim"]').html(checkAnimations());
-    content.find('[data-k="lampa"]').html(checkLampaApis());
-    var cellAudio = content.find('[data-k="audio"]');
-    var cellSpeech = content.find('[data-k="speech"]');
-    checkAutoplay(cellAudio);
-    checkSpeech(cellSpeech);
-    checkYouTube(content.find('[data-k="yt"]'), content.find('[data-k="ytbox"]'));
-    checkTmdbApi(content.find('[data-k="tmdb"]'));
 
     function closeModal() {
       safe(function () { Lampa.Modal.close(); });
@@ -1050,10 +1995,16 @@
     if (window.Lampa && Lampa.Modal && typeof Lampa.Modal.open === 'function') {
       Lampa.Modal.open({
         title: 'Диагностика Luxo (Версия ' + PLUGIN_VERSION + ')',
-        size: 'large',
+        size: 'medium',
         html: content,
         buttons: [
-          { name: 'Тест звука и речи', onSelect: function () { runManualAudioSpeechTest(cellAudio, cellSpeech); } },
+          {
+            name: 'Тест новогоднего эффекта',
+            onSelect: function () {
+              unlockAudio();
+              triggerHolidayCelebration('');
+            }
+          },
           { name: 'Закрыть', onSelect: closeModal }
         ],
         onBack: closeModal
@@ -1062,7 +2013,7 @@
   }
 
   // =========================================================================
-  // 5. SETTINGS («НОВЫЙ ИНТЕРФЕЙС», NON-DESTRUCTIVE)
+  // 9. SETTINGS («НОВЫЙ ИНТЕРФЕЙС», NON-DESTRUCTIVE)
   // =========================================================================
 
   function registerSettings() {
@@ -1099,11 +2050,10 @@
         '',
         '50',
         GLASS_VALUES,
-        function (val) {
-          applyAll(val);
-        }
+        function (val) { applyAll(val); }
       );
       addParam('ui_topbar_on', 'trigger', 'Верхняя строка меню', '', true);
+      addParam('ui_search_on', 'trigger', 'Новый экран поиска (клавиатура)', '', true);
 
       var cityValues = {};
       var cityKeys = Object.keys(CITIES);
@@ -1125,11 +2075,26 @@
         }
       );
 
+      addParam('ui_newyear', 'trigger', 'Новогодний эффект (снег и звук)', '', true);
+      addParam('ui_newyear_mode', 'select', 'Когда включать новогодний эффект', '', 'holidays', NEWYEAR_MODES);
+      addParam(
+        'ui_newyear_test',
+        'button',
+        'Тест новогоднего эффекта',
+        'Проверить анимацию снега и звук прямо сейчас',
+        undefined,
+        undefined,
+        function () {
+          unlockAudio();
+          triggerHolidayCelebration('');
+        }
+      );
+
       addParam(
         'ui_diag_open',
         'button',
         'Диагностика Luxo (Версия ' + PLUGIN_VERSION + ')',
-        'Проверка blur, YouTube, звука и API',
+        'Проверка IPTV, поиска и новогоднего режима',
         undefined,
         undefined,
         function () { openDiagnosticModal(); }
@@ -1138,10 +2103,17 @@
   }
 
   // =========================================================================
-  // 6. EVENT SUBSCRIPTIONS & BOOTSTRAP
+  // 10. EVENT SUBSCRIPTIONS & BOOTSTRAP
   // =========================================================================
 
   function bindListeners() {
+    safe(function () {
+      if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('keydown', unlockAudio, true);
+        document.addEventListener('mousedown', unlockAudio, true);
+      }
+    });
+
     safe(function () {
       if (window.Lampa && Lampa.Storage && Lampa.Storage.listener) {
         Lampa.Storage.listener.follow('change', function (e) {
@@ -1158,7 +2130,33 @@
           if (e && (e.type === 'start' || e.type === 'archive')) {
             overlayTab = '';
             syncActiveTabFromActivity(e.object);
+            if (e.component !== 'full') {
+              clearHolidayBurst();
+            }
           }
+        });
+
+        Lampa.Listener.follow('full', function (e) {
+          if (!e) return;
+          if (e.type === 'start' || e.type === 'complite') {
+            var movie = (e.data && e.data.movie) || (e.object && e.object.card) || null;
+            var methodHint = (e.object && e.object.method) || '';
+            checkAndCelebrateMovie(movie, e.data, methodHint);
+          }
+        });
+      }
+    });
+
+    safe(function () {
+      if (window.Lampa && Lampa.Player && Lampa.Player.listener) {
+        Lampa.Player.listener.follow('start', function () {
+          playerActive = true;
+          clearHolidayBurst();
+          $('#' + SNOW_AMBIENT_ID).remove();
+        });
+        Lampa.Player.listener.follow('destroy', function () {
+          playerActive = false;
+          applyAmbientSnow();
         });
       }
     });
@@ -1203,6 +2201,13 @@
   }
 
   function start() {
+    safe(function () {
+      if (window.Lampa && Lampa.Component && typeof Lampa.Component.add === 'function') {
+        Lampa.Component.add('atv_search', AtvSearchComponent);
+        Lampa.Component.add('atv_tv', AtvTvComponent);
+      }
+    });
+
     registerSettings();
     applyAll();
     bindListeners();
