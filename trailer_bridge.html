@@ -15,10 +15,12 @@
       background: #000;
     }
     #player {
+      position: relative;
       width: 100%;
       height: 100%;
+      overflow: hidden;
     }
-    iframe {
+    #yt-frame {
       border: 0;
       position: absolute;
       left: 0;
@@ -33,7 +35,6 @@
 </head>
 <body>
   <div id="player"></div>
-  <script src="https://www.youtube.com/iframe_api"></script>
   <script>
     (function () {
       'use strict';
@@ -49,10 +50,15 @@
       var mute = getParam('mute') === '0' ? 0 : 1;
       var start = parseInt(getParam('start') || '0', 10) || 0;
 
-      var player = null;
-      var ready = false;
-      var tickTimer = null;
+      // Используем строго youtube-nocookie.com (нет Universal Links apple-app-site-association -> не перекидывает в приложение YouTube на Apple TV)
+      var YT_ORIGIN = 'https://www.youtube-nocookie.com';
+      var ytFrame = null;
+      var listenTimer = null;
       var fadeTimer = null;
+      var ready = false;
+      var lastState = -1;
+      var lastTime = 0;
+      var lastDuration = 0;
       var scaleFactor = 2;
 
       function send(type, data) {
@@ -65,58 +71,56 @@
         } catch (e) {}
       }
 
+      function postYT(payload) {
+        try {
+          if (ytFrame && ytFrame.contentWindow) {
+            ytFrame.contentWindow.postMessage(JSON.stringify(payload), '*');
+          }
+        } catch (e) {}
+      }
+
+      function ytCmd(func, args) {
+        postYT({ event: 'command', func: func, args: args || [] });
+      }
+
       function stopTimers() {
-        if (tickTimer) {
-          clearInterval(tickTimer);
-          tickTimer = null;
+        if (listenTimer) {
+          clearInterval(listenTimer);
+          listenTimer = null;
         }
         if (fadeTimer) {
           clearInterval(fadeTimer);
           fadeTimer = null;
         }
-      }
-
-      function tick() {
-        if (!player || !ready) return;
-        try {
-          send('time', {
-            currentTime: typeof player.getCurrentTime === 'function' ? player.getCurrentTime() : 0,
-            duration: typeof player.getDuration === 'function' ? player.getDuration() : 0,
-            playerState: typeof player.getPlayerState === 'function' ? player.getPlayerState() : -1
-          });
-        } catch (e) {}
       }
 
       function resizeFrame() {
-        var el = document.getElementById('player');
-        if (!el) return;
-        el.style.width = (window.innerWidth * scaleFactor) + 'px';
-        el.style.height = ((window.innerHeight + 600) * scaleFactor) + 'px';
+        if (!ytFrame) return;
+        ytFrame.style.width = (window.innerWidth * scaleFactor) + 'px';
+        ytFrame.style.height = ((window.innerHeight + 600) * scaleFactor) + 'px';
       }
 
       function fadeInSound(targetVol, durationMs) {
-        if (!player || !ready) return;
+        if (!ytFrame) return;
         if (fadeTimer) {
           clearInterval(fadeTimer);
           fadeTimer = null;
         }
-        var target = typeof targetVol === 'number' ? Math.max(0, Math.min(100, targetVol)) : 85;
-        var dur = typeof durationMs === 'number' && durationMs > 0 ? durationMs : 1200;
-        var steps = 12;
-        var stepMs = Math.max(40, Math.round(dur / steps));
+        var target = typeof targetVol === 'number' ? Math.max(0, Math.min(100, targetVol)) : 80;
+        var dur = typeof durationMs === 'number' && durationMs > 0 ? durationMs : 2400;
+        var steps = 24;
+        var stepMs = Math.max(50, Math.round(dur / steps));
         var idx = 0;
 
-        try {
-          if (typeof player.setVolume === 'function') player.setVolume(0);
-          if (typeof player.unMute === 'function') player.unMute();
-        } catch (e) {}
+        ytCmd('setVolume', [0]);
+        ytCmd('unMute', []);
 
         fadeTimer = setInterval(function () {
           idx++;
-          var vol = Math.round((target * idx) / steps);
-          try {
-            if (player && typeof player.setVolume === 'function') player.setVolume(vol);
-          } catch (e) {}
+          // Мягкая квадратичная кривая нарастания громкости
+          var ratio = idx / steps;
+          var vol = Math.round(target * Math.pow(ratio, 1.55));
+          ytCmd('setVolume', [vol]);
           if (idx >= steps) {
             clearInterval(fadeTimer);
             fadeTimer = null;
@@ -124,88 +128,134 @@
         }, stepMs);
       }
 
-      window.onYouTubeIframeAPIReady = function () {
-        if (!videoId) {
+      function mountEmbed() {
+        if (!videoId || !/^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) {
           send('error', { error: -1 });
           return;
         }
-        try {
-          player = new YT.Player('player', {
-            videoId: videoId,
-            width: '100%',
-            height: '100%',
-            playerVars: {
-              autoplay: autoplay,
-              controls: 0,
-              mute: mute,
-              start: start,
-              rel: 0,
-              modestbranding: 1,
-              playsinline: 1,
-              iv_load_policy: 3,
-              fs: 0,
-              disablekb: 1,
-              loop: 1,
-              playlist: videoId,
-              enablejsapi: 1,
-              origin: location.origin
-            },
-            events: {
-              onReady: function (ev) {
-                ready = true;
-                try {
-                  if (mute && ev && ev.target && typeof ev.target.mute === 'function') ev.target.mute();
-                  if (autoplay && ev && ev.target && typeof ev.target.playVideo === 'function') ev.target.playVideo();
-                } catch (e) {}
-                send('ready');
-                tick();
-                if (tickTimer) clearInterval(tickTimer);
-                tickTimer = setInterval(tick, 250);
-              },
-              onStateChange: function (ev) {
-                send('stateChange', { state: ev ? ev.data : -1 });
-              },
-              onError: function (ev) {
-                send('error', { error: ev ? ev.data : -1 });
-              }
-            }
-          });
+        var host = document.getElementById('player');
+        if (!host) return;
+
+        var embedUrl =
+          YT_ORIGIN + '/embed/' + encodeURIComponent(videoId) +
+          '?autoplay=' + autoplay +
+          '&mute=' + mute +
+          '&controls=0' +
+          '&playsinline=1' +
+          '&rel=0' +
+          '&modestbranding=1' +
+          '&iv_load_policy=3' +
+          '&fs=0' +
+          '&disablekb=1' +
+          '&loop=1' +
+          '&playlist=' + encodeURIComponent(videoId) +
+          '&start=' + start +
+          '&enablejsapi=1' +
+          '&widgetid=1' +
+          '&origin=' + encodeURIComponent(location.origin);
+
+        ytFrame = document.createElement('iframe');
+        ytFrame.id = 'yt-frame';
+        ytFrame.setAttribute('frameborder', '0');
+        // Строгий sandbox без allow-top-navigation и allow-popups — физически запрещает редирект в приложение YouTube
+        ytFrame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+        ytFrame.setAttribute('allow', 'autoplay; encrypted-media');
+        ytFrame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+        ytFrame.src = embedUrl;
+
+        ytFrame.onload = function () {
           resizeFrame();
-        } catch (e) {
-          send('error', { error: -2 });
-        }
-      };
+          // Подписываемся на события YouTube widget API через postMessage
+          var tries = 0;
+          function pingListening() {
+            postYT({ event: 'listening', id: 1, channel: 'widget' });
+            tries++;
+            if (ready || tries > 15) {
+              clearInterval(listenTimer);
+              listenTimer = null;
+            }
+          }
+          pingListening();
+          listenTimer = setInterval(pingListening, 300);
+        };
+
+        host.innerHTML = '';
+        host.appendChild(ytFrame);
+        resizeFrame();
+      }
 
       window.addEventListener('resize', resizeFrame);
 
       window.addEventListener('message', function (event) {
-        if (!event || !event.data || event.data.bridgeId !== bridgeId) return;
-        var type = event.data.type;
-        var data = event.data.data || {};
-        if (!player || !ready) return;
+        if (!event || !event.data) return;
 
-        try {
+        // 1. Команды от родительского Lampa-плагина
+        if (typeof event.data === 'object' && event.data.bridgeId === bridgeId) {
+          var type = event.data.type;
+          var data = event.data.data || {};
           if (type === 'play') {
-            player.playVideo();
+            ytCmd('playVideo', []);
           } else if (type === 'pause') {
-            player.pauseVideo();
+            ytCmd('pauseVideo', []);
           } else if (type === 'mute') {
             if (fadeTimer) { clearInterval(fadeTimer); fadeTimer = null; }
-            player.mute();
+            ytCmd('mute', []);
           } else if (type === 'unMuteFade') {
             fadeInSound(data.target, data.duration);
           } else if (type === 'setVolume') {
-            player.setVolume(data.volume);
+            ytCmd('setVolume', [data.volume]);
           } else if (type === 'destroy') {
             stopTimers();
-            player.destroy();
-            player = null;
+            if (ytFrame && ytFrame.parentNode) ytFrame.parentNode.removeChild(ytFrame);
+            ytFrame = null;
             ready = false;
           }
-        } catch (e) {}
+          return;
+        }
+
+        // 2. События от youtube-nocookie.com embed iframe
+        if (typeof event.data === 'string' && event.data.charAt(0) === '{') {
+          try {
+            var msg = JSON.parse(event.data);
+            if (!msg || !msg.event) return;
+
+            if (msg.event === 'onReady') {
+              ready = true;
+              if (mute) ytCmd('mute', []);
+              if (autoplay) ytCmd('playVideo', []);
+              send('ready');
+            } else if (msg.event === 'onError') {
+              send('error', { error: msg.info });
+            } else if (msg.event === 'onStateChange') {
+              if (typeof msg.info === 'number') {
+                lastState = msg.info;
+                send('stateChange', { state: msg.info });
+              }
+            } else if (msg.event === 'infoDelivery' && msg.info) {
+              if (!ready) {
+                ready = true;
+                send('ready');
+              }
+              if (typeof msg.info.playerState === 'number' && msg.info.playerState !== lastState) {
+                lastState = msg.info.playerState;
+                send('stateChange', { state: lastState });
+              }
+              if (typeof msg.info.currentTime === 'number') lastTime = msg.info.currentTime;
+              if (typeof msg.info.duration === 'number') lastDuration = msg.info.duration;
+              if (lastDuration > 0) {
+                send('time', {
+                  currentTime: lastTime,
+                  duration: lastDuration,
+                  playerState: lastState
+                });
+              }
+            }
+          } catch (e) {}
+        }
       });
 
       send('bridgeReady');
+      mountEmbed();
     })();
   </script>
 </body>

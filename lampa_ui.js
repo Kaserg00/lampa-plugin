@@ -1,11 +1,11 @@
-// Lampa Apple TV UI — Версия 9 (Этап 3: трейлер на фоне 1,5 с и полноэкранный режим со звуком)
+// Lampa Apple TV UI — Версия 10 (мягкий кино-переход 5–7 с и трейлеры внутри приложения без выхода в YouTube)
 (function () {
   'use strict';
 
-  if (window.atv_ui_v9_loaded) return;
-  window.atv_ui_v9_loaded = true;
+  if (window.atv_ui_v10_loaded) return;
+  window.atv_ui_v10_loaded = true;
 
-  var PLUGIN_VERSION = '9';
+  var PLUGIN_VERSION = '10';
   var THEME_STYLE_ID = 'atv-ui-style';
   var DIAG_STYLE_ID = 'atv-diag-style';
   var TOPBAR_CLASS = 'atv-head-bar';
@@ -118,8 +118,13 @@
   var TRAILER_SOUND_VALUES = {
     '5': 'Через 5 секунд',
     '6': 'Через 6 секунд',
-    '8': 'Через 8 секунд',
+    '7': 'Через 7 секунд',
     'off': 'Не скрывать карточки'
+  };
+
+  var TRAILER_SOURCE_VALUES = {
+    video: 'Видео-трейлер (внутри приложения)',
+    backdrop: 'Только кадры из фильма (без YouTube)'
   };
 
   var clockTimer = null;
@@ -885,31 +890,36 @@
         'color:#ffd27d;font-weight:700;font-size:0.92em' +
       '}' +
 
-      // === ЭТАП 3: ТРЕЙЛЕР НА ФОНЕ (1,5 С) И ПОЛНОЭКРАННЫЙ КИНО-РЕЖИМ СО ЗВУКОМ (5–6 С) ===
+      // === ЭТАП 3: ТРЕЙЛЕР НА ФОНЕ (1,5 С) И МЯГКИЙ ПОЛНОЭКРАННЫЙ КИНО-РЕЖИМ (5–7 С) ===
       '#' + TRAILER_STAGE_ID + '{' +
         'position:fixed;top:0;left:0;right:0;bottom:0;z-index:1;pointer-events:none;' +
-        'opacity:0;overflow:hidden;background:#090d18;transition:opacity .45s ease' +
+        'opacity:0;overflow:hidden;background:#090d18;transition:opacity 1.1s cubic-bezier(0.22,1,0.36,1)' +
       '}' +
       '#' + TRAILER_STAGE_ID + '.is-active{opacity:1}' +
       '.atv-tr-backdrop{' +
         'position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;object-position:center 22%;' +
-        'opacity:0;transition:opacity .45s ease;pointer-events:none;display:block;will-change:transform' +
+        'opacity:0;transition:opacity 1.1s ease-out;pointer-events:none;display:block;will-change:transform' +
       '}' +
-      '.atv-tr-backdrop.is-loaded{opacity:1;animation:atv-tr-kenburns 24s ease-out forwards}' +
+      '.atv-tr-backdrop.is-loaded{opacity:1;animation:atv-tr-kenburns 26s ease-out forwards}' +
       '@keyframes atv-tr-kenburns{0%{transform:scale(1)}100%{transform:scale(1.07)}}' +
       '.atv-tr-frame{' +
         'position:absolute;top:0;left:0;width:100%;height:100%;border:0;opacity:0;' +
-        'transition:opacity .45s ease;pointer-events:none;z-index:2;display:block' +
+        'transition:opacity 1.2s ease-in-out;pointer-events:none;z-index:2;display:block' +
       '}' +
       '.atv-tr-frame.is-playing{opacity:1}' +
       '.atv-tr-vignette{' +
         'position:absolute;top:0;left:0;right:0;bottom:0;z-index:3;pointer-events:none;' +
         'background:linear-gradient(180deg,rgba(10,16,30,0.68) 0%,rgba(10,16,30,0.34) 38%,rgba(10,16,30,0.72) 78%,rgba(10,16,30,0.92) 100%);' +
-        'transition:background .45s ease' +
+        'transition:opacity 1.45s cubic-bezier(0.22,1,0.36,1)' +
+      '}' +
+      '.atv-tr-cinema-vignette{' +
+        'position:absolute;top:0;left:0;right:0;bottom:0;z-index:3;pointer-events:none;opacity:0;' +
+        'background:linear-gradient(180deg,rgba(8,12,22,0.16) 0%,rgba(8,12,22,0.03) 48%,rgba(8,12,22,0.56) 80%,rgba(8,12,22,0.88) 100%);' +
+        'transition:opacity 1.45s cubic-bezier(0.22,1,0.36,1)' +
       '}' +
       '#' + TRAILER_PILL_ID + '{' +
         'position:fixed;top:5.0em;right:2.4em;z-index:13;padding:0.44em 1.08em;border-radius:999px;pointer-events:none;' +
-        'opacity:0;transform:translateY(-6px);transition:opacity .28s ease,transform .28s ease;' +
+        'opacity:0;transform:translateY(-6px);transition:opacity .7s ease,transform .7s ease;' +
         'background:linear-gradient(145deg,rgba(255,255,255,0.18),rgba(20,34,62,0.62));' +
         '-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);' +
         'border:1px solid rgba(215,232,255,0.28);color:rgba(242,248,255,0.95);' +
@@ -919,7 +929,8 @@
       '#' + TRAILER_PILL_ID + '.is-visible{opacity:1;transform:translateY(0)}' +
       '.atv-tr-cinema-bar{' +
         'position:absolute;left:3.2em;right:3.2em;bottom:2.8em;z-index:4;pointer-events:none;' +
-        'opacity:0;transform:translateY(14px);transition:opacity .42s ease,transform .42s ease;' +
+        'opacity:0;transform:translateY(18px);' +
+        'transition:opacity 1.15s cubic-bezier(0.22,1,0.36,1) .25s,transform 1.15s cubic-bezier(0.22,1,0.36,1) .25s;' +
         'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",Arial,sans-serif' +
       '}' +
       '.atv-tr-cinema-title{' +
@@ -930,22 +941,28 @@
         'width:100%;height:5px;border-radius:999px;background:rgba(255,255,255,0.24);overflow:hidden;margin-bottom:0.85em' +
       '}' +
       '.atv-tr-progress-fill{' +
-        'width:0%;height:100%;border-radius:999px;background:#ffb547;transition:width .3s linear' +
+        'width:0%;height:100%;border-radius:999px;background:#ffb547;transition:width .35s linear' +
       '}' +
       '.atv-tr-cinema-hint{' +
         'font-size:1.08em;font-weight:500;color:rgba(232,240,255,0.88);text-shadow:0 2px 10px rgba(0,0,0,0.68)' +
       '}' +
-      'body .head,body .wrap{transition:opacity .42s ease}' +
-      'body.atv-trailer-cinema .head,' +
-      'body.atv-trailer-cinema .wrap,' +
+      'body .head,body .wrap,body #' + SNOW_AMBIENT_ID + '{' +
+        'transition:opacity 1.4s cubic-bezier(0.22,1,0.36,1),transform 1.4s cubic-bezier(0.22,1,0.36,1)' +
+      '}' +
+      'body.atv-trailer-cinema .head{' +
+        'opacity:0!important;transform:translateY(-10px);pointer-events:none!important' +
+      '}' +
+      'body.atv-trailer-cinema .wrap{' +
+        'opacity:0!important;transform:scale(0.988);pointer-events:none!important' +
+      '}' +
       'body.atv-trailer-cinema #' + SNOW_AMBIENT_ID + ',' +
       'body.atv-trailer-cinema #' + TRAILER_PILL_ID + '{' +
         'opacity:0!important;pointer-events:none!important' +
       '}' +
-      'body.atv-trailer-cinema #' + TRAILER_STAGE_ID + '{z-index:25;pointer-events:auto}' +
-      'body.atv-trailer-cinema .atv-tr-vignette{' +
-        'background:linear-gradient(180deg,rgba(8,12,22,0.18) 0%,rgba(8,12,22,0.04) 48%,rgba(8,12,22,0.58) 80%,rgba(8,12,22,0.88) 100%)' +
-      '}' +
+      // Важно: z-index остаётся 1, чтобы .head и .wrap реально плавно растворялись поверх видео без резкого скачка
+      'body.atv-trailer-cinema #' + TRAILER_STAGE_ID + '{pointer-events:auto}' +
+      'body.atv-trailer-cinema .atv-tr-vignette{opacity:0}' +
+      'body.atv-trailer-cinema .atv-tr-cinema-vignette{opacity:1}' +
       'body.atv-trailer-cinema .atv-tr-cinema-bar{opacity:1;transform:translateY(0)}' +
       'body.player--open #' + TRAILER_STAGE_ID + ',body.player--open #' + TRAILER_PILL_ID + '{display:none!important}';
 
@@ -2506,11 +2523,15 @@
   }
 
   function getTrailerSoundDelayMs() {
-    var raw = String(getParam('ui_trailer_sound_delay', '5'));
+    var raw = String(getParam('ui_trailer_sound_delay', '6'));
     if (raw === 'off') return 0;
     var sec = parseFloat(raw);
-    if (isNaN(sec) || sec < 2 || sec > 20) return 5000;
+    if (isNaN(sec) || sec < 2 || sec > 20) return 6000;
     return Math.round(sec * 1000);
+  }
+
+  function isTrailerVideoMode() {
+    return String(getParam('ui_trailer_source', 'video')) !== 'backdrop';
   }
 
   function pickBestYoutubeTrailer(results) {
@@ -2589,6 +2610,7 @@
         '<img class="atv-tr-backdrop" alt="" />' +
         '<div class="atv-tr-frame-slot"></div>' +
         '<div class="atv-tr-vignette"></div>' +
+        '<div class="atv-tr-cinema-vignette"></div>' +
         '<div class="atv-tr-cinema-bar">' +
           '<div class="atv-tr-cinema-title"></div>' +
           '<div class="atv-tr-progress"><div class="atv-tr-progress-fill"></div></div>' +
@@ -2671,7 +2693,7 @@
         setTrailerPill('Идёт трейлер без звука');
 
         if (trailerCinemaActive) {
-          postTrailerCmd('unMuteFade', { target: 85, duration: 1200 });
+          postTrailerCmd('unMuteFade', { target: 80, duration: 2400 });
           var hint = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-cinema-hint');
           if (hint) hint.textContent = 'Звук включён. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
           if (trailerStillProgressTimer) {
@@ -2680,7 +2702,6 @@
           }
         }
       } else if (data.state === 0) {
-        // Трейлер закончился
         if (trailerCinemaActive) {
           exitTrailerCinemaMode(true);
         }
@@ -2690,7 +2711,6 @@
         setTrailerProgress((data.currentTime / data.duration) * 100);
       }
     } else if (type === 'error') {
-      // YouTube недоступен/заблокирован — оставляем красивый кадр из фильма без ошибок на экране
       removeTrailerIframe();
       setTrailerPill('Кадр из фильма');
       if (trailerCinemaActive) {
@@ -2710,14 +2730,17 @@
 
     var bridgeUrl =
       BASE_URL +
-      'trailer_bridge.html?bridgeId=' + encodeURIComponent(trailerBridgeId) +
+      'trailer_bridge.html?v=' + encodeURIComponent(PLUGIN_VERSION) +
+      '&bridgeId=' + encodeURIComponent(trailerBridgeId) +
       '&videoId=' + encodeURIComponent(videoKey) +
       '&autoplay=1&mute=1&start=0';
 
     var iframe = document.createElement('iframe');
     iframe.className = 'atv-tr-frame';
     iframe.setAttribute('frameborder', '0');
-    iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+    // Строгий sandbox без allow-top-navigation и allow-popups — остаёмся строго внутри Luxo без выхода в приложение YouTube
+    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+    iframe.setAttribute('allow', 'autoplay; encrypted-media');
     iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     iframe.src = bridgeUrl;
     iframe.onload = function () {
@@ -2729,7 +2752,6 @@
 
     slot.appendChild(iframe);
 
-    // Если за 6 секунд видео не пошло (например, YouTube ограничен), мягко убираем iframe и оставляем кадр
     trailerFallbackTimer = setTimeout(function () {
       trailerFallbackTimer = null;
       if (sessionId !== trailerSessionSeq) return;
@@ -2737,7 +2759,7 @@
         removeTrailerIframe();
         setTrailerPill('Кадр из фильма');
       }
-    }, 6000);
+    }, 6500);
   }
 
   function openCinemaMovie() {
@@ -2800,7 +2822,7 @@
 
     if (trailerVideoPlaying) {
       if (hintEl) hintEl.textContent = 'Звук включён. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
-      postTrailerCmd('unMuteFade', { target: 85, duration: 1200 });
+      postTrailerCmd('unMuteFade', { target: 80, duration: 2400 });
     } else {
       if (hintEl) hintEl.textContent = 'Кадр из фильма. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
       var startedAt = Date.now();
@@ -2875,16 +2897,20 @@
 
     setTrailerProgress(0);
     dom.stage.classList.add('is-active');
-    setTrailerPill('Загрузка трейлера...');
 
-    fetchTrailerKey(data, function (videoKey) {
-      if (sessionId !== trailerSessionSeq) return;
-      if (videoKey) {
-        mountTrailerIframe(videoKey, sessionId);
-      } else {
-        setTrailerPill('Кадр из фильма');
-      }
-    });
+    if (isTrailerVideoMode()) {
+      setTrailerPill('Загрузка трейлера...');
+      fetchTrailerKey(data, function (videoKey) {
+        if (sessionId !== trailerSessionSeq) return;
+        if (videoKey) {
+          mountTrailerIframe(videoKey, sessionId);
+        } else {
+          setTrailerPill('Кадр из фильма');
+        }
+      });
+    } else {
+      setTrailerPill('Кадр из фильма');
+    }
 
     var soundDelay = getTrailerSoundDelayMs();
     if (soundDelay > 0) {
@@ -3094,8 +3120,9 @@
         'Трейлер без звука за карточками, затем полный экран со звуком (или кадр из фильма)',
         true
       );
+      addParam('ui_trailer_source', 'select', 'Источник фона', '', 'video', TRAILER_SOURCE_VALUES);
       addParam('ui_trailer_delay', 'select', 'Задержка перед трейлером', '', '1.5', TRAILER_DELAY_VALUES);
-      addParam('ui_trailer_sound_delay', 'select', 'Звук и полный экран', '', '5', TRAILER_SOUND_VALUES);
+      addParam('ui_trailer_sound_delay', 'select', 'Звук и полный экран', '', '6', TRAILER_SOUND_VALUES);
       addParam('ui_search_on', 'trigger', 'Новый экран поиска (жидкое стекло)', '', true);
 
       var cityValues = {};
