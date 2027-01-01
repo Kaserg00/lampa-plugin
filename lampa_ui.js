@@ -1,11 +1,11 @@
-// Lampa Apple TV UI — Версия 7 (Этап 2: карточки и раскрытие по фокусу 0,3 с)
+// Lampa Apple TV UI — Версия 8 (шлифовка Этапа 2: плавное быстрое листание без дёрганья карточек)
 (function () {
   'use strict';
 
-  if (window.atv_ui_v7_loaded) return;
-  window.atv_ui_v7_loaded = true;
+  if (window.atv_ui_v8_loaded) return;
+  window.atv_ui_v8_loaded = true;
 
-  var PLUGIN_VERSION = '7';
+  var PLUGIN_VERSION = '8';
   var THEME_STYLE_ID = 'atv-ui-style';
   var DIAG_STYLE_ID = 'atv-diag-style';
   var TOPBAR_CLASS = 'atv-head-bar';
@@ -105,6 +105,7 @@
   };
 
   var CARD_EXPAND_DELAY = 300;
+  var CARD_FAST_SCROLL_DELAY = 380;
 
   var clockTimer = null;
   var weatherTimer = null;
@@ -122,6 +123,7 @@
   var cardExpandTimer = null;
   var focusedCardEl = null;
   var expandedCardEl = null;
+  var lastCardFocusAt = 0;
   var cardDetailsCache = {};
   var cardDetailsPending = {};
 
@@ -781,11 +783,15 @@
       '}' +
       '@keyframes atv-badge-pop{0%{opacity:0;transform:translateY(-10px)}12%{opacity:1;transform:translateY(0)}82%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-8px)}}' +
 
-      // === ЭТАП 2: КАРТОЧКИ И РАСКРЫТИЕ ПО ФОКУСУ (0,3 С) ===
+      // === ЭТАП 2: КАРТОЧКИ И РАСКРЫТИЕ ПО ФОКУСУ (0,3 С, БЕЗ ДЁРГАНЬЯ ПРИ ЛИСТАНИИ) ===
+      // Убираем штатный подскок animation-card-focus (translate3d(0,-1em,0)), включённый по умолчанию на Apple TV
+      'html body.atv-card-expand-on .card.focus .card__view,' +
+      'html body.atv-card-expand-on .card.hover .card__view{' +
+        'animation:none!important;-webkit-animation:none!important;transform:none!important' +
+      '}' +
       'html body.atv-card-expand-on .mapping--line>.card:not(.card--wide):not(.card--collection):not(.card--small):not(.card--category),' +
       'html body.atv-card-expand-on .items-cards>.card:not(.card--wide):not(.card--collection):not(.card--small):not(.card--category){' +
-        'transition:width .32s cubic-bezier(0.22,1,0.36,1)!important;' +
-        'will-change:width' +
+        'transition:none!important' +
       '}' +
       'html body.atv-card-expand-on .mapping--line>.card:not(.card--wide):not(.card--collection):not(.card--small):not(.card--category) .card__view,' +
       'html body.atv-card-expand-on .items-cards>.card:not(.card--wide):not(.card--collection):not(.card--small):not(.card--category) .card__view{' +
@@ -797,18 +803,19 @@
       'html body.atv-card-expand-on .card .card__title,' +
       'html body.atv-card-expand-on .card .card__age,' +
       'html body.atv-card-expand-on .card .card__vote{' +
-        'transition:opacity .18s ease' +
+        'transition:opacity .16s ease' +
       '}' +
-      // Быстрое листание: только чёткая белая обводка (без скачков и масштабирования)
+      // Быстрое листание: только чёткая белая обводка (0 скачков, 0 подпрыгивания)
       'html body.atv-card-expand-on .card.focus .card__view::after{' +
         'content:"";position:absolute;top:-0.32em;left:-0.32em;right:-0.32em;bottom:-0.32em;' +
         'border:0.24em solid #ffffff!important;border-radius:1.24em!important;z-index:4;' +
-        'pointer-events:none;box-shadow:0 10px 28px rgba(0,0,0,0.48)!important' +
+        'pointer-events:none;transition:none!important;box-shadow:0 10px 28px rgba(0,0,0,0.48)!important' +
       '}' +
-      // Остановка 0,3 с: карточка плавно раскрывается, соседние в строке сдвигаются
+      // Остановка 0,3 с: плавное раскрытие (при уходе — мгновенный возврат ширины до scroll.update Lampa)
       'html body.atv-card-expand-on .mapping--line>.card.atv-card--expanded,' +
       'html body.atv-card-expand-on .items-cards>.card.atv-card--expanded{' +
-        'width:26.5em!important;z-index:3' +
+        'width:26.5em!important;z-index:3;' +
+        'transition:width .28s cubic-bezier(0.22,1,0.36,1)!important' +
       '}' +
       'html body.atv-card-expand-on .card.atv-card--expanded .card__title,' +
       'html body.atv-card-expand-on .card.atv-card--expanded .card__age,' +
@@ -2283,9 +2290,14 @@
       cardExpandTimer = null;
     }
     if (expandedCardEl) {
-      expandedCardEl.classList.remove('atv-card--expanded');
-      expandedCardEl.classList.remove('atv-card--info');
+      var prev = expandedCardEl;
+      prev.classList.remove('atv-card--expanded');
+      prev.classList.remove('atv-card--info');
       expandedCardEl = null;
+      // Синхронный reflow до target-фазы scroll.update() в Lampa, чтобы offsetLeft следующей карточки был точным
+      if (prev.parentNode) {
+        void prev.offsetWidth;
+      }
     }
   }
 
@@ -2313,18 +2325,27 @@
   }
 
   function scheduleCardExpand(cardEl) {
+    var now = Date.now();
+    var isFastScroll = lastCardFocusAt > 0 && (now - lastCardFocusAt) < 260;
+    lastCardFocusAt = now;
+
     if (cardExpandTimer) {
       clearTimeout(cardExpandTimer);
       cardExpandTimer = null;
     }
     if (expandedCardEl && expandedCardEl !== cardEl) {
-      expandedCardEl.classList.remove('atv-card--expanded');
-      expandedCardEl.classList.remove('atv-card--info');
+      var prev = expandedCardEl;
+      prev.classList.remove('atv-card--expanded');
+      prev.classList.remove('atv-card--info');
       expandedCardEl = null;
+      if (prev.parentNode) {
+        void prev.offsetWidth;
+      }
     }
     focusedCardEl = cardEl;
     if (!isCardExpandEnabled() || !isExpandableCardEl(cardEl)) return;
 
+    var delay = isFastScroll ? CARD_FAST_SCROLL_DELAY : CARD_EXPAND_DELAY;
     cardExpandTimer = setTimeout(function () {
       cardExpandTimer = null;
       if (!isCardExpandEnabled()) return;
@@ -2332,7 +2353,7 @@
       if (!document.body.contains(cardEl)) return;
       if (!cardEl.classList.contains('focus') && !cardEl.classList.contains('hover')) return;
       expandCard(cardEl);
-    }, CARD_EXPAND_DELAY);
+    }, delay);
   }
 
   function bindCardExpandListeners() {
