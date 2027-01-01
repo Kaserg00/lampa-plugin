@@ -1,11 +1,11 @@
-// Lampa Apple TV UI — Версия 6 (жидкое стекло в поиске, история внизу, без экранной клавиатуры)
+// Lampa Apple TV UI — Версия 7 (Этап 2: карточки и раскрытие по фокусу 0,3 с)
 (function () {
   'use strict';
 
-  if (window.atv_ui_v6_loaded) return;
-  window.atv_ui_v6_loaded = true;
+  if (window.atv_ui_v7_loaded) return;
+  window.atv_ui_v7_loaded = true;
 
-  var PLUGIN_VERSION = '6';
+  var PLUGIN_VERSION = '7';
   var THEME_STYLE_ID = 'atv-ui-style';
   var DIAG_STYLE_ID = 'atv-diag-style';
   var TOPBAR_CLASS = 'atv-head-bar';
@@ -93,6 +93,19 @@
   var HOLIDAY_KW_NAME_RE =
     /(christmas|santa|holiday|new year|xmas|reindeer|grinch|snowman|north pole|nutcracker|scrooge|krampus)/i;
 
+  var TMDB_GENRES_RU = {
+    28: 'Боевик', 12: 'Приключения', 16: 'Мультфильм', 35: 'Комедия',
+    80: 'Криминал', 99: 'Документальный', 18: 'Драма', 10751: 'Семейный',
+    14: 'Фэнтези', 36: 'История', 27: 'Ужасы', 10402: 'Музыка',
+    9648: 'Детектив', 10749: 'Мелодрама', 878: 'Фантастика', 10770: 'ТВ-фильм',
+    53: 'Триллер', 10752: 'Военный', 37: 'Вестерн',
+    10759: 'Боевик', 10762: 'Детский', 10763: 'Новости',
+    10764: 'Реалити', 10765: 'Фантастика', 10766: 'Мыльная опера',
+    10767: 'Ток-шоу', 10768: 'Война и политика'
+  };
+
+  var CARD_EXPAND_DELAY = 300;
+
   var clockTimer = null;
   var weatherTimer = null;
   var lastWeatherCity = '';
@@ -106,6 +119,11 @@
   var lastHolidayTriggeredAt = 0;
   var holidayBurstTimer = null;
   var activeHolidayAudio = null;
+  var cardExpandTimer = null;
+  var focusedCardEl = null;
+  var expandedCardEl = null;
+  var cardDetailsCache = {};
+  var cardDetailsPending = {};
 
   function safe(fn, fallback) {
     try {
@@ -761,7 +779,76 @@
         'border:1px solid rgba(255,215,130,0.55);color:#ffe4a8;font-size:1.02em;font-weight:700;' +
         'box-shadow:0 10px 28px rgba(0,0,0,0.45);pointer-events:none;animation:atv-badge-pop 4.5s ease forwards' +
       '}' +
-      '@keyframes atv-badge-pop{0%{opacity:0;transform:translateY(-10px)}12%{opacity:1;transform:translateY(0)}82%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-8px)}}';
+      '@keyframes atv-badge-pop{0%{opacity:0;transform:translateY(-10px)}12%{opacity:1;transform:translateY(0)}82%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-8px)}}' +
+
+      // === ЭТАП 2: КАРТОЧКИ И РАСКРЫТИЕ ПО ФОКУСУ (0,3 С) ===
+      'html body.atv-card-expand-on .mapping--line>.card:not(.card--wide):not(.card--collection):not(.card--small):not(.card--category),' +
+      'html body.atv-card-expand-on .items-cards>.card:not(.card--wide):not(.card--collection):not(.card--small):not(.card--category){' +
+        'transition:width .32s cubic-bezier(0.22,1,0.36,1)!important;' +
+        'will-change:width' +
+      '}' +
+      'html body.atv-card-expand-on .mapping--line>.card:not(.card--wide):not(.card--collection):not(.card--small):not(.card--category) .card__view,' +
+      'html body.atv-card-expand-on .items-cards>.card:not(.card--wide):not(.card--collection):not(.card--small):not(.card--category) .card__view{' +
+        'height:19.125em!important;padding-bottom:0!important;overflow:visible!important;border-radius:1em' +
+      '}' +
+      'html body.atv-card-expand-on .card .card__img{' +
+        'object-fit:cover!important;object-position:center 22%!important;border-radius:1em!important' +
+      '}' +
+      'html body.atv-card-expand-on .card .card__title,' +
+      'html body.atv-card-expand-on .card .card__age,' +
+      'html body.atv-card-expand-on .card .card__vote{' +
+        'transition:opacity .18s ease' +
+      '}' +
+      // Быстрое листание: только чёткая белая обводка (без скачков и масштабирования)
+      'html body.atv-card-expand-on .card.focus .card__view::after{' +
+        'content:"";position:absolute;top:-0.32em;left:-0.32em;right:-0.32em;bottom:-0.32em;' +
+        'border:0.24em solid #ffffff!important;border-radius:1.24em!important;z-index:4;' +
+        'pointer-events:none;box-shadow:0 10px 28px rgba(0,0,0,0.48)!important' +
+      '}' +
+      // Остановка 0,3 с: карточка плавно раскрывается, соседние в строке сдвигаются
+      'html body.atv-card-expand-on .mapping--line>.card.atv-card--expanded,' +
+      'html body.atv-card-expand-on .items-cards>.card.atv-card--expanded{' +
+        'width:26.5em!important;z-index:3' +
+      '}' +
+      'html body.atv-card-expand-on .card.atv-card--expanded .card__title,' +
+      'html body.atv-card-expand-on .card.atv-card--expanded .card__age,' +
+      'html body.atv-card-expand-on .card.atv-card--expanded .card__vote,' +
+      'html body.atv-card-expand-on .card.atv-card--info .card__title,' +
+      'html body.atv-card-expand-on .card.atv-card--info .card__age,' +
+      'html body.atv-card-expand-on .card.atv-card--info .card__vote{' +
+        'opacity:0!important' +
+      '}' +
+      '.atv-card-clip{' +
+        'position:absolute;top:0;left:0;right:0;bottom:0;border-radius:1em;overflow:hidden;pointer-events:none;z-index:2' +
+      '}' +
+      '.atv-card-backdrop{' +
+        'position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;object-position:center 25%;' +
+        'opacity:0;transition:opacity .28s ease;pointer-events:none;display:block' +
+      '}' +
+      '.atv-card-backdrop.is-loaded{opacity:1}' +
+      '.atv-card-ov{' +
+        'position:absolute;top:0;left:0;right:0;bottom:0;display:flex;flex-direction:column;justify-content:flex-end;' +
+        'padding:1.05em 1.2em;box-sizing:border-box;pointer-events:none;opacity:0;transition:opacity .22s ease;' +
+        'background:linear-gradient(180deg,rgba(8,12,24,0) 24%,rgba(8,12,24,0.62) 64%,rgba(8,12,24,0.95) 100%);' +
+        'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",Arial,sans-serif' +
+      '}' +
+      '.card.atv-card--expanded .atv-card-ov,.card.atv-card--info .atv-card-ov{opacity:1}' +
+      '.atv-card-ov-title{' +
+        'font-size:1.34em;font-weight:700;color:#ffffff;line-height:1.18;margin-bottom:0.34em;' +
+        'text-shadow:0 2px 8px rgba(0,0,0,0.65);' +
+        'display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden' +
+      '}' +
+      '.atv-card-ov-meta{' +
+        'display:flex;align-items:center;flex-wrap:wrap;gap:0.42em;' +
+        'font-size:0.94em;font-weight:500;color:rgba(232,242,255,0.94);line-height:1.3;' +
+        'text-shadow:0 1px 4px rgba(0,0,0,0.55)' +
+      '}' +
+      '.atv-card-ov-dot{opacity:0.6}' +
+      '.atv-card-ov-rate{' +
+        'display:inline-flex;align-items:center;gap:0.2em;padding:0.12em 0.52em;border-radius:999px;' +
+        'background:rgba(255,181,71,0.24);border:1px solid rgba(255,181,71,0.62);' +
+        'color:#ffd27d;font-weight:700;font-size:0.92em' +
+      '}';
 
     return css;
   }
@@ -771,6 +858,7 @@
       var designOn = isOn('ui_enabled', true);
       var themeOn = designOn && isOn('ui_theme_on', true);
       var topbarOn = designOn && isOn('ui_topbar_on', true);
+      var cardExpandOn = designOn && isOn('ui_card_expand', true);
       var rawGlass = (typeof overrideGlass !== 'undefined' && overrideGlass !== null && overrideGlass !== '')
         ? overrideGlass
         : getParam('ui_glass', '50');
@@ -778,6 +866,10 @@
 
       $('body').toggleClass('atv-theme-on', themeOn);
       $('body').toggleClass('atv-topbar-on', topbarOn);
+      $('body').toggleClass('atv-card-expand-on', cardExpandOn);
+      if (!cardExpandOn && typeof collapseExpandedCard === 'function') {
+        collapseExpandedCard();
+      }
 
       $('#' + THEME_STYLE_ID).remove();
       var css = buildCss(themeOn, topbarOn, pct);
@@ -1966,6 +2058,315 @@
     $('.' + TOPBAR_CLASS).removeClass('atv-focused');
   }
 
+  // =========================================================================
+  // 7.5. STAGE 2: CARD FOCUS & 0.3s EXPANSION (NEIGHBOR SHIFT + META OVERLAY)
+  // =========================================================================
+
+  function isCardExpandEnabled() {
+    return isOn('ui_enabled', true) && isOn('ui_card_expand', true) && !playerActive;
+  }
+
+  function formatRuntimeRu(mins) {
+    var m = parseInt(mins, 10);
+    if (!m || m <= 0) return '';
+    var h = Math.floor(m / 60);
+    var r = m % 60;
+    if (h > 0 && r > 0) return h + ' ч ' + (r < 10 ? '0' + r : r) + ' мин';
+    if (h > 0) return h + ' ч';
+    return r + ' мин';
+  }
+
+  function pluralSeasonsRu(n) {
+    var v = parseInt(n, 10);
+    if (!v || v <= 0) return '';
+    var mod10 = v % 10;
+    var mod100 = v % 100;
+    if (mod10 === 1 && mod100 !== 11) return v + ' сезон';
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return v + ' сезона';
+    return v + ' сезонов';
+  }
+
+  function isExpandableCardEl(el) {
+    if (!el || el.nodeType !== 1 || !el.classList) return false;
+    if (!el.classList.contains('card')) return false;
+    if (
+      el.classList.contains('card--wide') ||
+      el.classList.contains('card--collection') ||
+      el.classList.contains('card--small') ||
+      el.classList.contains('card--episode') ||
+      el.classList.contains('card-more') ||
+      el.classList.contains('card--prefab')
+    ) {
+      return false;
+    }
+    if (el.closest && el.closest('.player')) return false;
+    return true;
+  }
+
+  function isHorizontalLineCardEl(el) {
+    if (!el || !el.parentNode || !el.parentNode.classList) return false;
+    if (el.classList.contains('card--category')) return false;
+    var p = el.parentNode;
+    if (p.classList.contains('mapping--grid')) return false;
+    return p.classList.contains('mapping--line') || p.classList.contains('items-cards');
+  }
+
+  function extractCardData(el) {
+    if (!el) return null;
+    var d = el.card_data || null;
+    if (!d && window.$) {
+      d = safe(function () {
+        var jq = $(el);
+        return (typeof jq.data === 'function' ? (jq.data('json') || jq.data('card')) : null) || null;
+      }, null);
+    }
+    if (d && typeof d === 'object') return d;
+    // Мягкий фолбек из DOM, если карточка создана сторонним плагином без card_data
+    var titleNode = el.querySelector('.card__title');
+    var ageNode = el.querySelector('.card__age');
+    var voteNode = el.querySelector('.card__vote');
+    var t = titleNode ? String(titleNode.textContent || '').trim() : '';
+    var a = ageNode ? String(ageNode.textContent || '').trim() : '';
+    var v = voteNode ? parseFloat(String(voteNode.textContent || '').replace(',', '.')) : 0;
+    if (!t && !a && !v) return null;
+    return { title: t, release_date: a, vote_average: isNaN(v) ? 0 : v };
+  }
+
+  function extractGenresText(data, details) {
+    var names = [];
+    var src = (details && Array.isArray(details.genres) && details.genres.length)
+      ? details.genres
+      : (data && Array.isArray(data.genres) ? data.genres : null);
+
+    if (src && src.length) {
+      for (var i = 0; i < src.length; i++) {
+        var g = src[i];
+        var label = typeof g === 'string' ? g : (g && g.name ? g.name : '');
+        if (label && names.indexOf(label) === -1) names.push(label);
+        if (names.length >= 2) break;
+      }
+    } else if (data && Array.isArray(data.genre_ids)) {
+      for (var j = 0; j < data.genre_ids.length; j++) {
+        var mapped = TMDB_GENRES_RU[data.genre_ids[j]];
+        if (mapped && names.indexOf(mapped) === -1) names.push(mapped);
+        if (names.length >= 2) break;
+      }
+    }
+    return names.join(', ');
+  }
+
+  function buildCardMetaHtml(data, details) {
+    var parts = [];
+    var genreTxt = extractGenresText(data, details);
+    if (genreTxt) parts.push('<span>' + escHtml(genreTxt) + '</span>');
+
+    var runtimeMins =
+      (details && details.runtime) ||
+      (data && data.runtime) ||
+      (details && Array.isArray(details.episode_run_time) && details.episode_run_time[0]) ||
+      (data && Array.isArray(data.episode_run_time) && data.episode_run_time[0]) ||
+      0;
+    var seasonsCount =
+      (details && details.number_of_seasons) ||
+      (data && data.number_of_seasons) ||
+      0;
+
+    var durTxt = '';
+    if (seasonsCount > 0) {
+      durTxt = pluralSeasonsRu(seasonsCount);
+    } else if (runtimeMins > 0) {
+      durTxt = formatRuntimeRu(runtimeMins);
+    }
+    if (durTxt) parts.push('<span>' + escHtml(durTxt) + '</span>');
+
+    var rawDate = (data && (data.release_date || data.first_air_date || data.release_year)) || '';
+    var year = rawDate ? String(rawDate).slice(0, 4) : '';
+    if (/^\d{4}$/.test(year) && (!durTxt || parts.length < 2)) {
+      parts.push('<span>' + escHtml(year) + '</span>');
+    }
+
+    var rateNum = parseFloat((details && details.vote_average) || (data && data.vote_average) || 0);
+    var html = parts.join('<span class="atv-card-ov-dot">•</span>');
+    if (rateNum > 0) {
+      var rateStr = rateNum.toFixed(1);
+      html += (html ? ' ' : '') + '<span class="atv-card-ov-rate">★ ' + escHtml(rateStr) + '</span>';
+    }
+    return html;
+  }
+
+  function populateCardOverlay(cardEl, data, details) {
+    safe(function () {
+      var view = cardEl.querySelector('.card__view');
+      if (!view) return;
+
+      var clip = view.querySelector('.atv-card-clip');
+      if (!clip) {
+        clip = document.createElement('div');
+        clip.className = 'atv-card-clip';
+        clip.innerHTML =
+          '<img class="atv-card-backdrop" alt="" />' +
+          '<div class="atv-card-ov">' +
+            '<div class="atv-card-ov-title"></div>' +
+            '<div class="atv-card-ov-meta"></div>' +
+          '</div>';
+        view.appendChild(clip);
+      }
+
+      var titleText =
+        (data && (data.title || data.name || data.original_title || data.original_name)) ||
+        (cardEl.querySelector('.card__title') ? cardEl.querySelector('.card__title').textContent : '') ||
+        '';
+      var titleEl = clip.querySelector('.atv-card-ov-title');
+      var metaEl = clip.querySelector('.atv-card-ov-meta');
+      if (titleEl) titleEl.textContent = String(titleText || '').trim();
+      if (metaEl) metaEl.innerHTML = buildCardMetaHtml(data, details);
+
+      var bdPath = (details && details.backdrop_path) || (data && data.backdrop_path) || '';
+      var bdImg = clip.querySelector('.atv-card-backdrop');
+      if (bdImg && bdPath && isHorizontalLineCardEl(cardEl)) {
+        var bdUrl = getImgUrl(bdPath, 'w780');
+        if (bdUrl && bdImg.getAttribute('data-atv-src') !== bdUrl) {
+          bdImg.classList.remove('is-loaded');
+          bdImg.setAttribute('data-atv-src', bdUrl);
+          bdImg.onload = function () { bdImg.classList.add('is-loaded'); };
+          bdImg.onerror = function () { bdImg.classList.remove('is-loaded'); };
+          bdImg.src = bdUrl;
+        }
+      }
+    });
+  }
+
+  function fetchCardDetailsIfNeeded(cardEl, data) {
+    if (!data || !data.id) return;
+    var hasDur = Boolean(
+      data.runtime ||
+      data.number_of_seasons ||
+      (Array.isArray(data.episode_run_time) && data.episode_run_time.length)
+    );
+    var mediaType = (data.media_type === 'tv' || data.first_air_date || data.original_name || data.name) && !data.title ? 'tv' : 'movie';
+    var key = mediaType + ':' + data.id;
+
+    if (cardDetailsCache[key]) {
+      populateCardOverlay(cardEl, data, cardDetailsCache[key]);
+      return;
+    }
+    if (hasDur && data.backdrop_path) return;
+    if (cardDetailsPending[key]) return;
+    cardDetailsPending[key] = true;
+
+    tmdbGet(
+      mediaType + '/' + encodeURIComponent(data.id),
+      function (res) {
+        delete cardDetailsPending[key];
+        if (!res || typeof res !== 'object') return;
+        cardDetailsCache[key] = {
+          runtime: res.runtime || 0,
+          episode_run_time: res.episode_run_time || [],
+          number_of_seasons: res.number_of_seasons || 0,
+          genres: res.genres || [],
+          vote_average: res.vote_average || 0,
+          backdrop_path: res.backdrop_path || ''
+        };
+        if (expandedCardEl === cardEl && document.body.contains(cardEl)) {
+          populateCardOverlay(cardEl, data, cardDetailsCache[key]);
+        }
+      },
+      function () {
+        delete cardDetailsPending[key];
+      }
+    );
+  }
+
+  function collapseExpandedCard() {
+    if (cardExpandTimer) {
+      clearTimeout(cardExpandTimer);
+      cardExpandTimer = null;
+    }
+    if (expandedCardEl) {
+      expandedCardEl.classList.remove('atv-card--expanded');
+      expandedCardEl.classList.remove('atv-card--info');
+      expandedCardEl = null;
+    }
+  }
+
+  function expandCard(cardEl) {
+    if (!isCardExpandEnabled() || !isExpandableCardEl(cardEl)) return;
+    if (expandedCardEl && expandedCardEl !== cardEl) {
+      collapseExpandedCard();
+    }
+    var data = extractCardData(cardEl);
+    var mediaType = data && (data.media_type === 'tv' || data.first_air_date || data.original_name || data.name) && !data.title ? 'tv' : 'movie';
+    var cached = data && data.id ? cardDetailsCache[mediaType + ':' + data.id] : null;
+
+    populateCardOverlay(cardEl, data, cached);
+
+    if (isHorizontalLineCardEl(cardEl)) {
+      cardEl.classList.add('atv-card--expanded');
+    } else {
+      cardEl.classList.add('atv-card--info');
+    }
+    expandedCardEl = cardEl;
+
+    if (data && data.id) {
+      fetchCardDetailsIfNeeded(cardEl, data);
+    }
+  }
+
+  function scheduleCardExpand(cardEl) {
+    if (cardExpandTimer) {
+      clearTimeout(cardExpandTimer);
+      cardExpandTimer = null;
+    }
+    if (expandedCardEl && expandedCardEl !== cardEl) {
+      expandedCardEl.classList.remove('atv-card--expanded');
+      expandedCardEl.classList.remove('atv-card--info');
+      expandedCardEl = null;
+    }
+    focusedCardEl = cardEl;
+    if (!isCardExpandEnabled() || !isExpandableCardEl(cardEl)) return;
+
+    cardExpandTimer = setTimeout(function () {
+      cardExpandTimer = null;
+      if (!isCardExpandEnabled()) return;
+      if (focusedCardEl !== cardEl) return;
+      if (!document.body.contains(cardEl)) return;
+      if (!cardEl.classList.contains('focus') && !cardEl.classList.contains('hover')) return;
+      expandCard(cardEl);
+    }, CARD_EXPAND_DELAY);
+  }
+
+  function bindCardExpandListeners() {
+    safe(function () {
+      if (typeof document === 'undefined' || !document.addEventListener) return;
+
+      // Capture-фаза перехватывает не-всплывающие Utils.trigger(target, 'hover:focus') в Lampa 3.x
+      document.addEventListener('hover:focus', function (e) {
+        var target = e && e.target;
+        var card = target && target.closest ? target.closest('.card') : null;
+        if (card && isExpandableCardEl(card)) {
+          scheduleCardExpand(card);
+        } else {
+          focusedCardEl = null;
+          collapseExpandedCard();
+        }
+      }, true);
+
+      // Предпросмотр мышкой на десктопе (на Apple TV мыши нет)
+      var onAppleTv = Boolean(
+        window.Lampa && Lampa.Platform && typeof Lampa.Platform.is === 'function' && Lampa.Platform.is('apple_tv')
+      );
+      if (!onAppleTv) {
+        document.addEventListener('mouseover', function (e) {
+          var target = e && e.target;
+          var card = target && target.closest ? target.closest('.card') : null;
+          if (card && card !== focusedCardEl && isExpandableCardEl(card) && card.classList.contains('hover')) {
+            scheduleCardExpand(card);
+          }
+        }, true);
+      }
+    });
+  }
+
   function applyAll(overrideGlass) {
     safe(function () {
       var designOn = isOn('ui_enabled', true);
@@ -2023,9 +2424,10 @@
 
     var content = $(
       '<div class="atv-d-wrap">' +
-        '<div class="atv-d-banner">Новый интерфейс — Версия ' + PLUGIN_VERSION + ' (TV/IPTV + Поиск + Новый год)</div>' +
+        '<div class="atv-d-banner">Новый интерфейс — Версия ' + PLUGIN_VERSION + ' (Этап 2: карточки 0,3 с + TV + Поиск)</div>' +
         '<div class="atv-d-meta">Платформа: <b>' + escHtml(platform) + '</b> | Lampa: <b>' + escHtml(appVer) + '</b> | Окно: <b>' + window.innerWidth + 'x' + window.innerHeight + '</b></div>' +
         '<div class="atv-d-list">' +
+          '<div class="atv-d-row"><div class="atv-d-label">Раскрытие карточек</div><div class="atv-d-val">' + (isCardExpandEnabled() ? diagBadge('ok', 'Включено (белая обводка → 0,3 с раскрытие)') : diagBadge('warn', 'Выключено в настройках')) + '</div></div>' +
           '<div class="atv-d-row"><div class="atv-d-label">IPTV в меню</div><div class="atv-d-val">' + (iptvEl ? diagBadge('ok', 'Найден пункт: ' + (iptvEl.text() || '').trim()) : diagBadge('warn', 'Пункт IPTV в меню не найден (откроется экран TV)')) + '</div></div>' +
           '<div class="atv-d-row"><div class="atv-d-label">Новогодний режим</div><div class="atv-d-val">' + (isNewYearActive() ? diagBadge('ok', 'Активен (снег + мелодия на новогодних фильмах)') : diagBadge('warn', 'Выключен или вне сезона')) + '</div></div>' +
           '<div class="atv-d-row"><div class="atv-d-label">История поиска</div><div class="atv-d-val">' + diagBadge('ok', 'Запросов в памяти: ' + getSearchHistory().length) + '</div></div>' +
@@ -2099,7 +2501,14 @@
         function (val) { applyAll(val); }
       );
       addParam('ui_topbar_on', 'trigger', 'Верхняя строка меню', '', true);
-      addParam('ui_search_on', 'trigger', 'Новый экран поиска (клавиатура)', '', true);
+      addParam(
+        'ui_card_expand',
+        'trigger',
+        'Раскрытие карточек (0,3 с)',
+        'Быстрое листание — белая обводка; остановка 0,3 с — раскрытие и описание',
+        true
+      );
+      addParam('ui_search_on', 'trigger', 'Новый экран поиска (жидкое стекло)', '', true);
 
       var cityValues = {};
       var cityKeys = Object.keys(CITIES);
@@ -2140,7 +2549,7 @@
         'ui_diag_open',
         'button',
         'Диагностика Luxo (Версия ' + PLUGIN_VERSION + ')',
-        'Проверка IPTV, поиска и новогоднего режима',
+        'Проверка карточек, IPTV, поиска и новогоднего режима',
         undefined,
         undefined,
         function () { openDiagnosticModal(); }
@@ -2160,6 +2569,8 @@
       }
     });
 
+    bindCardExpandListeners();
+
     safe(function () {
       if (window.Lampa && Lampa.Storage && Lampa.Storage.listener) {
         Lampa.Storage.listener.follow('change', function (e) {
@@ -2175,6 +2586,7 @@
         Lampa.Listener.follow('activity', function (e) {
           if (e && (e.type === 'start' || e.type === 'archive')) {
             overlayTab = '';
+            collapseExpandedCard();
             syncActiveTabFromActivity(e.object);
             if (e.component !== 'full') {
               clearHolidayBurst();
@@ -2197,6 +2609,7 @@
       if (window.Lampa && Lampa.Player && Lampa.Player.listener) {
         Lampa.Player.listener.follow('start', function () {
           playerActive = true;
+          collapseExpandedCard();
           clearHolidayBurst();
           $('#' + SNOW_AMBIENT_ID).remove();
         });
@@ -2210,10 +2623,22 @@
     safe(function () {
       if (window.Lampa && Lampa.Controller && Lampa.Controller.listener) {
         Lampa.Controller.listener.follow('toggle', function (e) {
-          if (e && e.name === 'head') {
+          var name = e && e.name ? String(e.name) : '';
+          if (name === 'head') {
             $('.' + TOPBAR_CLASS).addClass('atv-focused');
+            collapseExpandedCard();
           } else {
             $('.' + TOPBAR_CLASS).removeClass('atv-focused');
+            if (
+              name === 'menu' ||
+              name === 'settings' ||
+              name === 'settings_component' ||
+              name === 'modal' ||
+              name === 'select' ||
+              name === 'search'
+            ) {
+              collapseExpandedCard();
+            }
           }
         });
       }
@@ -2223,6 +2648,7 @@
       if (window.Lampa && Lampa.Search && Lampa.Search.listener) {
         Lampa.Search.listener.follow('open', function () {
           overlayTab = 'search';
+          collapseExpandedCard();
           paintActiveTab();
         });
         Lampa.Search.listener.follow('close', function () {
@@ -2236,6 +2662,7 @@
       if (window.Lampa && Lampa.Settings && Lampa.Settings.listener) {
         Lampa.Settings.listener.follow('open', function () {
           overlayTab = 'settings';
+          collapseExpandedCard();
           paintActiveTab();
         });
         Lampa.Settings.listener.follow('close', function () {
