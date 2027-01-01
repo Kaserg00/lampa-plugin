@@ -1,11 +1,11 @@
-// Lampa Apple TV UI — Версия 4 (TV/IPTV, Apple TV Поиск и Новогодние эффекты)
+// Lampa Apple TV UI — Версия 5 (чёткая контрастная клавиатура поиска)
 (function () {
   'use strict';
 
-  if (window.atv_ui_v4_loaded) return;
-  window.atv_ui_v4_loaded = true;
+  if (window.atv_ui_v5_loaded) return;
+  window.atv_ui_v5_loaded = true;
 
-  var PLUGIN_VERSION = '4';
+  var PLUGIN_VERSION = '5';
   var THEME_STYLE_ID = 'atv-ui-style';
   var DIAG_STYLE_ID = 'atv-diag-style';
   var TOPBAR_CLASS = 'atv-head-bar';
@@ -645,62 +645,67 @@
     css +=
       '.atv-search-page,.atv-tv-page{' +
         'width:100%;height:calc(100vh - 5.4em);box-sizing:border-box;overflow-y:auto;overflow-x:hidden;' +
-        'padding:0.8em 2.4em 2.6em;color:#fff;scroll-behavior:smooth' +
+        'padding:0.8em 2.4em 2.6em;color:#fff;scroll-behavior:smooth;' +
+        'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",Arial,sans-serif;' +
+        '-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility' +
       '}' +
       '.atv-search-page::-webkit-scrollbar,.atv-tv-page::-webkit-scrollbar{display:none}' +
-      '.atv-s-top{display:flex;align-items:center;gap:0.9em;margin-bottom:1.05em}' +
+      '.atv-s-top{display:flex;align-items:stretch;height:3.6em;gap:0.85em;margin-bottom:1.05em}' +
       '.atv-s-input{' +
-        'flex:1;min-width:0;height:3.25em;padding:0 1.25em;border-radius:0.9em;box-sizing:border-box;' +
-        'display:flex;align-items:center;font-size:1.25em;font-weight:500;color:#fff;' +
-        'background:rgba(255,255,255,0.12);border:1px solid rgba(176,208,255,0.22);' +
-        '-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);cursor:pointer;' +
-        'transition:background-color .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease' +
+        'flex:1;min-width:0;height:100%;padding:0 1.05em;border-radius:14px;box-sizing:border-box;' +
+        'display:flex;align-items:center;font-size:1.4em;font-weight:600;color:#ffffff;' +
+        'background:rgba(16,23,40,0.95);border:2px solid rgba(195,218,255,0.34);cursor:pointer;' +
+        'transition:background-color .12s ease,color .12s ease,border-color .12s ease,box-shadow .12s ease' +
       '}' +
       '.atv-s-input.atv-focus{' +
-        'background:#fff;color:#0d1321;border-color:#fff;box-shadow:0 0 0 3px #ffb547,0 8px 24px rgba(0,0,0,0.35)' +
+        'background:#ffffff;color:#090e1a;border-color:#ffffff;box-shadow:0 0 0 3px #ffb547,0 8px 24px rgba(0,0,0,0.45)' +
       '}' +
-      '.atv-s-placeholder{opacity:0.65}' +
-      '.atv-s-input.atv-focus .atv-s-placeholder{color:#4a5568;opacity:0.85}' +
+      '.atv-s-placeholder{color:rgba(218,230,248,0.74);font-weight:500}' +
+      '.atv-s-input.atv-focus .atv-s-placeholder{color:#4a5568;opacity:0.9}' +
       '.atv-s-caret{display:inline-block;width:2px;height:1.2em;background:#ffb547;margin-left:3px;animation:atv-s-blink 1s step-end infinite}' +
       '@keyframes atv-s-blink{50%{opacity:0}}' +
       '.atv-s-voice{' +
-        'height:3.25em;padding:0 1.6em;border-radius:0.9em;display:flex;align-items:center;justify-content:center;' +
-        'font-size:1.12em;font-weight:600;color:#fff;white-space:nowrap;cursor:pointer;' +
-        'background:rgba(255,255,255,0.13);border:1px solid rgba(176,208,255,0.22);' +
-        'transition:background-color .16s ease,color .16s ease,transform .16s ease,box-shadow .16s ease' +
+        'height:100%;padding:0 1.45em;border-radius:14px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;' +
+        'font-size:1.18em;font-weight:700;color:#ffffff;white-space:nowrap;cursor:pointer;' +
+        'background:rgba(24,35,58,0.96);border:2px solid rgba(195,218,255,0.34);' +
+        'transition:background-color .12s ease,color .12s ease,border-color .12s ease,box-shadow .12s ease' +
       '}' +
       '.atv-s-voice.atv-focus{' +
-        'background:#fff;color:#0d1321;border-color:#fff;transform:scale(1.04);box-shadow:0 0 0 3px #ffb547,0 8px 24px rgba(0,0,0,0.4)' +
+        'background:#ffffff;color:#090e1a;border-color:#ffffff;box-shadow:0 0 0 3px #ffb547,0 8px 24px rgba(0,0,0,0.45)' +
       '}' +
 
-      // Клавиатура Apple TV (4 аккуратных ряда)
-      '.atv-kb{display:flex;flex-direction:column;gap:0.48em;margin-bottom:1.05em}' +
-      '.atv-kb-row{display:flex;gap:0.44em}' +
-      '.atv-kb-key{' +
-        'flex:1;height:2.55em;border-radius:0.65em;display:flex;align-items:center;justify-content:center;' +
-        'background:rgba(255,255,255,0.12);border:1px solid rgba(176,208,255,0.16);' +
-        'color:#fff;font-size:1.05em;font-weight:600;cursor:pointer;user-select:none;' +
-        'transition:background-color .12s ease,color .12s ease,transform .12s ease,box-shadow .12s ease' +
+      // Клавиатура Apple TV (4 чётких контрастных ряда без мыла и scale())
+      '.atv-kb{' +
+        'display:flex;flex-direction:column;gap:0.52em;padding:0.68em;border-radius:16px;' +
+        'background:rgba(9,14,26,0.82);border:1px solid rgba(190,215,255,0.24);margin-bottom:1.1em' +
       '}' +
-      '.atv-kb-key.atv-kb-fn{background:rgba(255,255,255,0.16);flex:1.45}' +
-      '.atv-kb-key.atv-kb-wide{background:rgba(255,255,255,0.16);flex:2.4}' +
+      '.atv-kb-row{display:flex;gap:0.5em;height:3.25em}' +
+      '.atv-kb-key{' +
+        'flex:1;height:100%;box-sizing:border-box;border-radius:10px;display:flex;align-items:center;justify-content:center;' +
+        'background:#1b263e;border:1px solid rgba(205,224,255,0.36);' +
+        'color:#ffffff;font-size:1.48em;font-weight:700;text-transform:uppercase;letter-spacing:0.02em;line-height:1;' +
+        'cursor:pointer;user-select:none;-webkit-font-smoothing:antialiased;' +
+        'transition:background-color .1s ease,color .1s ease,border-color .1s ease' +
+      '}' +
+      '.atv-kb-key.atv-kb-fn{background:#253456;flex:1.45;font-size:1.16em;font-weight:700;text-transform:none;letter-spacing:0}' +
+      '.atv-kb-key.atv-kb-wide{background:#253456;flex:2.4;font-size:1.16em;font-weight:700;text-transform:none;letter-spacing:0}' +
       '.atv-kb-key.atv-focus{' +
-        'background:#fff!important;color:#0d1321!important;border-color:#fff!important;' +
-        'transform:scale(1.06);box-shadow:0 0 0 3px #ffb547,0 6px 18px rgba(0,0,0,0.4)' +
+        'background:#ffffff!important;color:#090e1a!important;border-color:#ffffff!important;' +
+        'box-shadow:0 0 0 3px #ffb547,0 6px 18px rgba(0,0,0,0.5)' +
       '}' +
 
       // История поиска («Недавние:»)
-      '.atv-s-recent{display:flex;align-items:center;gap:0.6em;flex-wrap:wrap;margin-bottom:1.15em;min-height:2.2em}' +
-      '.atv-s-recent-label{font-size:1.02em;font-weight:600;color:rgba(218,228,245,0.85);margin-right:0.25em}' +
+      '.atv-s-recent{display:flex;align-items:center;gap:0.65em;flex-wrap:wrap;margin-bottom:1.15em;min-height:2.4em}' +
+      '.atv-s-recent-label{font-size:1.08em;font-weight:600;color:#e2ebfa;margin-right:0.25em}' +
       '.atv-s-chip{' +
-        'padding:0.45em 1.05em;border-radius:0.7em;background:rgba(255,255,255,0.13);border:1px solid rgba(176,208,255,0.18);' +
-        'color:#fff;font-size:0.96em;font-weight:600;cursor:pointer;white-space:nowrap;' +
-        'transition:background-color .14s ease,color .14s ease,transform .14s ease,box-shadow .14s ease' +
+        'padding:0.48em 1.1em;border-radius:10px;background:#1b263e;border:1px solid rgba(205,224,255,0.34);' +
+        'color:#ffffff;font-size:1.04em;font-weight:600;cursor:pointer;white-space:nowrap;' +
+        'transition:background-color .12s ease,color .12s ease,border-color .12s ease' +
       '}' +
-      '.atv-s-chip.atv-s-chip--muted{opacity:0.75}' +
+      '.atv-s-chip.atv-s-chip--muted{background:rgba(27,38,62,0.84);color:rgba(220,232,250,0.86)}' +
       '.atv-s-chip.atv-focus{' +
-        'background:#fff!important;color:#0d1321!important;border-color:#fff!important;opacity:1;' +
-        'transform:scale(1.05);box-shadow:0 0 0 3px #ffb547' +
+        'background:#ffffff!important;color:#090e1a!important;border-color:#ffffff!important;' +
+        'box-shadow:0 0 0 3px #ffb547' +
       '}' +
 
       // Результаты поиска (карточки постеров)
@@ -748,8 +753,11 @@
       '}' +
       '.atv-tv-btn.atv-focus{background:#fff;color:#0d1321;border-color:#fff;transform:scale(1.04);box-shadow:0 0 0 3px #ffb547}' +
 
-      // === НОВОГОДНЯЯ АНИМАЦИЯ (СНЕГ + ИСКРЫ, НИЖЕ ШАПКИ/НАСТРОЕК И СКРЫТО В ПЛЕЕРЕ) ===
-      '#' + SNOW_AMBIENT_ID + ',#' + HOLIDAY_BURST_ID + '{' +
+      // === НОВОГОДНЯЯ АНИМАЦИЯ (ФОНОВЫЙ СНЕГ НИЖЕ КОНТЕНТА, ВСПЫШКА ПРИ ВЫБОРЕ ФИЛЬМА ПОВЕРХ, СКРЫТО В ПЛЕЕРЕ) ===
+      '#' + SNOW_AMBIENT_ID + '{' +
+        'position:fixed;top:0;left:0;right:0;bottom:0;pointer-events:none;z-index:2;overflow:hidden' +
+      '}' +
+      '#' + HOLIDAY_BURST_ID + '{' +
         'position:fixed;top:0;left:0;right:0;bottom:0;pointer-events:none;z-index:12;overflow:hidden' +
       '}' +
       'body.player--open #' + SNOW_AMBIENT_ID + ',body.player--open #' + HOLIDAY_BURST_ID + '{display:none!important}' +
