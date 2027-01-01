@@ -1,11 +1,11 @@
-// Lampa Apple TV UI — Версия 2 (Этап 1: правки шапки, стекла и настроек)
+// Lampa Apple TV UI — Версия 3 (Этап 1: яркая погода и чистый фон Поиска)
 (function () {
   'use strict';
 
-  if (window.atv_ui_v2_loaded) return;
-  window.atv_ui_v2_loaded = true;
+  if (window.atv_ui_v3_loaded) return;
+  window.atv_ui_v3_loaded = true;
 
-  var PLUGIN_VERSION = '2';
+  var PLUGIN_VERSION = '3';
   var THEME_STYLE_ID = 'atv-ui-style';
   var DIAG_STYLE_ID = 'atv-diag-style';
   var TOPBAR_CLASS = 'atv-head-bar';
@@ -199,12 +199,17 @@
         'html body.atv-theme-on .bell__item,' +
         'html body.atv-theme-on .media-loading__status,' +
         'html body.atv-theme-on .noty__body,' +
-        'html body.atv-theme-on.menu--open .wrap__left,' +
-        'html body.atv-theme-on .search-box,' +
-        'html body.atv-theme-on .search{' +
+        'html body.atv-theme-on.menu--open .wrap__left{' +
           'background:' + panelBg + '!important;' +
           blurCss +
           'border:1px solid rgba(176,208,255,' + borderAlpha + ')!important' +
+        '}' +
+        // Экран поиска — полноэкранный, поэтому плотный тёмно-синий фон без рамки (не просвечивает постеры)
+        'html body.atv-theme-on .search,' +
+        'html body.atv-theme-on .search-box{' +
+          'background:linear-gradient(155deg,rgba(20,42,70,0.93) 0%,rgba(34,26,62,0.93) 55%,rgba(11,16,30,0.96) 100%)!important;' +
+          '-webkit-backdrop-filter:blur(12px)!important;backdrop-filter:blur(12px)!important;' +
+          'border:0!important' +
         '}' +
         '@media screen and (min-width:960px){' +
           'html body.atv-theme-on .settings__content{width:38%!important}' +
@@ -346,7 +351,7 @@
       // Встраиваемся в родную .head (z-index: 15), скрываем штатные элементы через display:none (offsetParent === null)
       css +=
         'body.atv-topbar-on .head{' +
-          'background:linear-gradient(180deg,rgba(12,18,32,0.82) 0%,rgba(12,18,32,0.38) 65%,rgba(12,18,32,0) 100%)' +
+          'background:linear-gradient(180deg,rgba(10,16,30,0.88) 0%,rgba(10,16,30,0.48) 68%,rgba(10,16,30,0) 100%)' +
         '}' +
         'body.atv-topbar-on .head__body{' +
           'padding:0.65em 2.2em!important;' +
@@ -387,18 +392,18 @@
           'visibility:hidden!important' +
         '}' +
 
-        // Левый блок: увеличенные время, город и погода (не .selector)
+        // Левый блок: крупные и чёткие время, город и погода (не .selector)
         '.atv-head-info{' +
-          'display:flex;align-items:center;gap:0.95em;white-space:nowrap;min-width:16em;flex-shrink:0' +
+          'display:flex;align-items:center;gap:0.95em;white-space:nowrap;min-width:17em;flex-shrink:0' +
         '}' +
         '.atv-head-time{' +
-          'font-size:2.45em;font-weight:700;color:#fff;letter-spacing:-0.02em;line-height:1' +
+          'font-size:2.45em;font-weight:700;color:#fff;letter-spacing:-0.02em;line-height:1;text-shadow:0 2px 8px rgba(0,0,0,0.65)' +
         '}' +
         '.atv-head-weather{' +
-          'display:flex;flex-direction:column;gap:0.12em;line-height:1.18' +
+          'display:flex;flex-direction:column;gap:0.14em;line-height:1.18' +
         '}' +
-        '.atv-head-city{font-size:1.12em;font-weight:600;color:#fff}' +
-        '.atv-head-temp{font-size:0.98em;color:rgba(220,229,245,0.92)}' +
+        '.atv-head-city{font-size:1.16em;font-weight:700;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,0.72)}' +
+        '.atv-head-temp{font-size:1.16em;font-weight:600;color:#f4f8ff;text-shadow:0 1px 6px rgba(0,0,0,0.78)}' +
 
         // Центральное меню и правая кнопка «Настройки»
         '.atv-head-nav{display:flex;align-items:center;justify-content:center;gap:0.35em;flex:1;min-width:0}' +
