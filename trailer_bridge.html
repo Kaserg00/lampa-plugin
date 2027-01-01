@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lampa Apple TV Trailer Bridge</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+    }
+    #player {
+      width: 100%;
+      height: 100%;
+    }
+    iframe {
+      border: 0;
+      position: absolute;
+      left: 0;
+      top: -300px;
+      pointer-events: none;
+      -webkit-transform-origin: left top;
+      transform-origin: left top;
+      -webkit-transform: scale(0.5);
+      transform: scale(0.5);
+    }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      function getParam(name) {
+        var m = new RegExp('[?&]' + name + '=([^&#]*)').exec(location.href);
+        return m ? decodeURIComponent(m[1]) : '';
+      }
+
+      var bridgeId = getParam('bridgeId') || '';
+      var videoId = getParam('videoId') || '';
+      var autoplay = getParam('autoplay') === '0' ? 0 : 1;
+      var mute = getParam('mute') === '0' ? 0 : 1;
+      var start = parseInt(getParam('start') || '0', 10) || 0;
+
+      var player = null;
+      var ready = false;
+      var tickTimer = null;
+      var fadeTimer = null;
+      var scaleFactor = 2;
+
+      function send(type, data) {
+        try {
+          parent.postMessage({
+            bridgeId: bridgeId,
+            type: type,
+            data: data || {}
+          }, '*');
+        } catch (e) {}
+      }
+
+      function stopTimers() {
+        if (tickTimer) {
+          clearInterval(tickTimer);
+          tickTimer = null;
+        }
+        if (fadeTimer) {
+          clearInterval(fadeTimer);
+          fadeTimer = null;
+        }
+      }
+
+      function tick() {
+        if (!player || !ready) return;
+        try {
+          send('time', {
+            currentTime: typeof player.getCurrentTime === 'function' ? player.getCurrentTime() : 0,
+            duration: typeof player.getDuration === 'function' ? player.getDuration() : 0,
+            playerState: typeof player.getPlayerState === 'function' ? player.getPlayerState() : -1
+          });
+        } catch (e) {}
+      }
+
+      function resizeFrame() {
+        var el = document.getElementById('player');
+        if (!el) return;
+        el.style.width = (window.innerWidth * scaleFactor) + 'px';
+        el.style.height = ((window.innerHeight + 600) * scaleFactor) + 'px';
+      }
+
+      function fadeInSound(targetVol, durationMs) {
+        if (!player || !ready) return;
+        if (fadeTimer) {
+          clearInterval(fadeTimer);
+          fadeTimer = null;
+        }
+        var target = typeof targetVol === 'number' ? Math.max(0, Math.min(100, targetVol)) : 85;
+        var dur = typeof durationMs === 'number' && durationMs > 0 ? durationMs : 1200;
+        var steps = 12;
+        var stepMs = Math.max(40, Math.round(dur / steps));
+        var idx = 0;
+
+        try {
+          if (typeof player.setVolume === 'function') player.setVolume(0);
+          if (typeof player.unMute === 'function') player.unMute();
+        } catch (e) {}
+
+        fadeTimer = setInterval(function () {
+          idx++;
+          var vol = Math.round((target * idx) / steps);
+          try {
+            if (player && typeof player.setVolume === 'function') player.setVolume(vol);
+          } catch (e) {}
+          if (idx >= steps) {
+            clearInterval(fadeTimer);
+            fadeTimer = null;
+          }
+        }, stepMs);
+      }
+
+      window.onYouTubeIframeAPIReady = function () {
+        if (!videoId) {
+          send('error', { error: -1 });
+          return;
+        }
+        try {
+          player = new YT.Player('player', {
+            videoId: videoId,
+            width: '100%',
+            height: '100%',
+            playerVars: {
+              autoplay: autoplay,
+              controls: 0,
+              mute: mute,
+              start: start,
+              rel: 0,
+              modestbranding: 1,
+              playsinline: 1,
+              iv_load_policy: 3,
+              fs: 0,
+              disablekb: 1,
+              loop: 1,
+              playlist: videoId,
+              enablejsapi: 1,
+              origin: location.origin
+            },
+            events: {
+              onReady: function (ev) {
+                ready = true;
+                try {
+                  if (mute && ev && ev.target && typeof ev.target.mute === 'function') ev.target.mute();
+                  if (autoplay && ev && ev.target && typeof ev.target.playVideo === 'function') ev.target.playVideo();
+                } catch (e) {}
+                send('ready');
+                tick();
+                if (tickTimer) clearInterval(tickTimer);
+                tickTimer = setInterval(tick, 250);
+              },
+              onStateChange: function (ev) {
+                send('stateChange', { state: ev ? ev.data : -1 });
+              },
+              onError: function (ev) {
+                send('error', { error: ev ? ev.data : -1 });
+              }
+            }
+          });
+          resizeFrame();
+        } catch (e) {
+          send('error', { error: -2 });
+        }
+      };
+
+      window.addEventListener('resize', resizeFrame);
+
+      window.addEventListener('message', function (event) {
+        if (!event || !event.data || event.data.bridgeId !== bridgeId) return;
+        var type = event.data.type;
+        var data = event.data.data || {};
+        if (!player || !ready) return;
+
+        try {
+          if (type === 'play') {
+            player.playVideo();
+          } else if (type === 'pause') {
+            player.pauseVideo();
+          } else if (type === 'mute') {
+            if (fadeTimer) { clearInterval(fadeTimer); fadeTimer = null; }
+            player.mute();
+          } else if (type === 'unMuteFade') {
+            fadeInSound(data.target, data.duration);
+          } else if (type === 'setVolume') {
+            player.setVolume(data.volume);
+          } else if (type === 'destroy') {
+            stopTimers();
+            player.destroy();
+            player = null;
+            ready = false;
+          }
+        } catch (e) {}
+      });
+
+      send('bridgeReady');
+    })();
+  </script>
+</body>
+</html>
