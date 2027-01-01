@@ -50,12 +50,14 @@
       var mute = getParam('mute') === '0' ? 0 : 1;
       var start = parseInt(getParam('start') || '0', 10) || 0;
 
-      // Используем строго youtube-nocookie.com (нет Universal Links apple-app-site-association -> не перекидывает в приложение YouTube на Apple TV)
+      // Строго youtube-nocookie.com (без Universal Links youtube.com -> не выкидывает в приложение YouTube на Apple TV)
+      // и без sandbox-атрибута (который в WebKit/tvOS блокирует медиаплеер YouTube)
       var YT_ORIGIN = 'https://www.youtube-nocookie.com';
       var ytFrame = null;
       var listenTimer = null;
       var fadeTimer = null;
       var ready = false;
+      var started = false;
       var lastState = -1;
       var lastTime = 0;
       var lastDuration = 0;
@@ -100,6 +102,13 @@
         ytFrame.style.height = ((window.innerHeight + 600) * scaleFactor) + 'px';
       }
 
+      function ensurePlaybackStart() {
+        if (started || !autoplay) return;
+        started = true;
+        if (mute) ytCmd('mute', []);
+        ytCmd('playVideo', []);
+      }
+
       function fadeInSound(targetVol, durationMs) {
         if (!ytFrame) return;
         if (fadeTimer) {
@@ -117,7 +126,6 @@
 
         fadeTimer = setInterval(function () {
           idx++;
-          // Мягкая квадратичная кривая нарастания громкости
           var ratio = idx / steps;
           var vol = Math.round(target * Math.pow(ratio, 1.55));
           ytCmd('setVolume', [vol]);
@@ -157,26 +165,27 @@
         ytFrame = document.createElement('iframe');
         ytFrame.id = 'yt-frame';
         ytFrame.setAttribute('frameborder', '0');
-        // Строгий sandbox без allow-top-navigation и allow-popups — физически запрещает редирект в приложение YouTube
-        ytFrame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
-        ytFrame.setAttribute('allow', 'autoplay; encrypted-media');
+        ytFrame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
         ytFrame.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
         ytFrame.src = embedUrl;
 
         ytFrame.onload = function () {
           resizeFrame();
-          // Подписываемся на события YouTube widget API через postMessage
           var tries = 0;
           function pingListening() {
             postYT({ event: 'listening', id: 1, channel: 'widget' });
+            if (autoplay && tries >= 1 && lastState !== 1) {
+              if (mute) ytCmd('mute', []);
+              ytCmd('playVideo', []);
+            }
             tries++;
-            if (ready || tries > 15) {
+            if (lastState === 1 || tries > 16) {
               clearInterval(listenTimer);
               listenTimer = null;
             }
           }
           pingListening();
-          listenTimer = setInterval(pingListening, 300);
+          listenTimer = setInterval(pingListening, 350);
         };
 
         host.innerHTML = '';
@@ -189,7 +198,6 @@
       window.addEventListener('message', function (event) {
         if (!event || !event.data) return;
 
-        // 1. Команды от родительского Lampa-плагина
         if (typeof event.data === 'object' && event.data.bridgeId === bridgeId) {
           var type = event.data.type;
           var data = event.data.data || {};
@@ -209,11 +217,11 @@
             if (ytFrame && ytFrame.parentNode) ytFrame.parentNode.removeChild(ytFrame);
             ytFrame = null;
             ready = false;
+            started = false;
           }
           return;
         }
 
-        // 2. События от youtube-nocookie.com embed iframe
         if (typeof event.data === 'string' && event.data.charAt(0) === '{') {
           try {
             var msg = JSON.parse(event.data);
@@ -221,8 +229,7 @@
 
             if (msg.event === 'onReady') {
               ready = true;
-              if (mute) ytCmd('mute', []);
-              if (autoplay) ytCmd('playVideo', []);
+              ensurePlaybackStart();
               send('ready');
             } else if (msg.event === 'onError') {
               send('error', { error: msg.info });
@@ -234,6 +241,7 @@
             } else if (msg.event === 'infoDelivery' && msg.info) {
               if (!ready) {
                 ready = true;
+                ensurePlaybackStart();
                 send('ready');
               }
               if (typeof msg.info.playerState === 'number' && msg.info.playerState !== lastState) {

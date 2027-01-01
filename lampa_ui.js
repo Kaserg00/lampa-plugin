@@ -1,11 +1,11 @@
-// Lampa Apple TV UI — Версия 10 (мягкий кино-переход 5–7 с и трейлеры внутри приложения без выхода в YouTube)
+// Lampa Apple TV UI — Версия 11 (трейлер без sandbox + живые кадры из фильма без чёрного экрана)
 (function () {
   'use strict';
 
-  if (window.atv_ui_v10_loaded) return;
-  window.atv_ui_v10_loaded = true;
+  if (window.atv_ui_v11_loaded) return;
+  window.atv_ui_v11_loaded = true;
 
-  var PLUGIN_VERSION = '10';
+  var PLUGIN_VERSION = '11';
   var THEME_STYLE_ID = 'atv-ui-style';
   var DIAG_STYLE_ID = 'atv-diag-style';
   var TOPBAR_CLASS = 'atv-head-bar';
@@ -159,6 +159,10 @@
   var trailerFrameWindow = null;
   var trailerVideoPlaying = false;
   var trailerSessionSeq = 0;
+  var backdropGalleryCache = {};
+  var trailerSlideTimer = null;
+  var trailerActiveLayer = 0;
+  var lastTrailerDiag = 'Ожидание запуска';
 
   function safe(fn, fallback) {
     try {
@@ -893,12 +897,12 @@
       // === ЭТАП 3: ТРЕЙЛЕР НА ФОНЕ (1,5 С) И МЯГКИЙ ПОЛНОЭКРАННЫЙ КИНО-РЕЖИМ (5–7 С) ===
       '#' + TRAILER_STAGE_ID + '{' +
         'position:fixed;top:0;left:0;right:0;bottom:0;z-index:1;pointer-events:none;' +
-        'opacity:0;overflow:hidden;background:#090d18;transition:opacity 1.1s cubic-bezier(0.22,1,0.36,1)' +
+        'opacity:0;overflow:hidden;background:rgba(9,13,24,0.38);transition:opacity 1.1s cubic-bezier(0.22,1,0.36,1)' +
       '}' +
       '#' + TRAILER_STAGE_ID + '.is-active{opacity:1}' +
       '.atv-tr-backdrop{' +
         'position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;object-position:center 22%;' +
-        'opacity:0;transition:opacity 1.1s ease-out;pointer-events:none;display:block;will-change:transform' +
+        'opacity:0;transition:opacity 1.25s ease-in-out;pointer-events:none;display:block;will-change:transform,opacity' +
       '}' +
       '.atv-tr-backdrop.is-loaded{opacity:1;animation:atv-tr-kenburns 26s ease-out forwards}' +
       '@keyframes atv-tr-kenburns{0%{transform:scale(1)}100%{transform:scale(1.07)}}' +
@@ -2607,7 +2611,8 @@
       stage = document.createElement('div');
       stage.id = TRAILER_STAGE_ID;
       stage.innerHTML =
-        '<img class="atv-tr-backdrop" alt="" />' +
+        '<img class="atv-tr-backdrop atv-tr-backdrop-a" alt="" />' +
+        '<img class="atv-tr-backdrop atv-tr-backdrop-b" alt="" />' +
         '<div class="atv-tr-frame-slot"></div>' +
         '<div class="atv-tr-vignette"></div>' +
         '<div class="atv-tr-cinema-vignette"></div>' +
@@ -2628,6 +2633,114 @@
       document.body.appendChild(pill);
     }
     return { stage: stage, pill: pill };
+  }
+
+  function showTrailerBackdrop(primaryUrl, fallbackUrl, sessionId) {
+    var stage = document.getElementById(TRAILER_STAGE_ID);
+    if (!stage || sessionId !== trailerSessionSeq) return;
+    var layers = [
+      stage.querySelector('.atv-tr-backdrop-a'),
+      stage.querySelector('.atv-tr-backdrop-b')
+    ];
+    if (!layers[0] || !layers[1]) return;
+
+    var nextIdx = trailerActiveLayer === 0 ? 1 : 0;
+    var nextImg = layers[nextIdx];
+    var prevImg = layers[trailerActiveLayer];
+
+    function reveal() {
+      if (sessionId !== trailerSessionSeq) return;
+      nextImg.style.zIndex = '1';
+      prevImg.style.zIndex = '0';
+      nextImg.classList.add('is-loaded');
+      trailerActiveLayer = nextIdx;
+      setTimeout(function () {
+        if (sessionId === trailerSessionSeq && prevImg !== nextImg) {
+          prevImg.classList.remove('is-loaded');
+        }
+      }, 220);
+    }
+
+    function loadUrl(url, nextFallback) {
+      if (!url) {
+        if (nextFallback) loadUrl(nextFallback, '');
+        return;
+      }
+      nextImg.onload = null;
+      nextImg.onerror = null;
+      nextImg.classList.remove('is-loaded');
+      if (nextImg.getAttribute('data-atv-url') === url && nextImg.complete && nextImg.naturalWidth > 0) {
+        reveal();
+        return;
+      }
+      nextImg.onload = function () { reveal(); };
+      nextImg.onerror = function () {
+        if (nextFallback && nextFallback !== url) {
+          loadUrl(nextFallback, '');
+        }
+      };
+      nextImg.setAttribute('data-atv-url', url);
+      nextImg.src = url;
+      if (nextImg.complete && nextImg.naturalWidth > 0) {
+        reveal();
+      }
+    }
+
+    loadUrl(primaryUrl, fallbackUrl);
+  }
+
+  function startBackdropSlideshow(data, initialUrl, cardFallbackUrl, sessionId) {
+    if (trailerSlideTimer) {
+      clearInterval(trailerSlideTimer);
+      trailerSlideTimer = null;
+    }
+    if (!data || !data.id) return;
+    var mediaType = (data.media_type === 'tv' || data.first_air_date || data.original_name || data.name) && !data.title ? 'tv' : 'movie';
+    var cacheKey = mediaType + ':' + data.id;
+
+    function runSlides(paths) {
+      if (sessionId !== trailerSessionSeq || !paths || paths.length < 2) return;
+      var urls = [];
+      for (var i = 0; i < paths.length; i++) {
+        var u = getImgUrl(paths[i], 'w1280');
+        if (u && urls.indexOf(u) === -1) urls.push(u);
+      }
+      if (urls.length < 2) return;
+      var slideIdx = (initialUrl && urls[0] === initialUrl) ? 1 : 0;
+      if (trailerSlideTimer) clearInterval(trailerSlideTimer);
+      trailerSlideTimer = setInterval(function () {
+        if (sessionId !== trailerSessionSeq) {
+          clearInterval(trailerSlideTimer);
+          trailerSlideTimer = null;
+          return;
+        }
+        if (trailerVideoPlaying) return;
+        var nextUrl = urls[slideIdx % urls.length];
+        slideIdx++;
+        showTrailerBackdrop(nextUrl, cardFallbackUrl, sessionId);
+      }, 5500);
+    }
+
+    if (Object.prototype.hasOwnProperty.call(backdropGalleryCache, cacheKey)) {
+      runSlides(backdropGalleryCache[cacheKey]);
+      return;
+    }
+
+    tmdbGet(
+      mediaType + '/' + encodeURIComponent(data.id) + '/images?include_image_language=null,en,ru',
+      function (res) {
+        var list = (res && Array.isArray(res.backdrops)) ? res.backdrops : [];
+        var paths = [];
+        for (var i = 0; i < list.length && paths.length < 5; i++) {
+          if (list[i] && list[i].file_path) paths.push(list[i].file_path);
+        }
+        backdropGalleryCache[cacheKey] = paths;
+        runSlides(paths);
+      },
+      function () {
+        backdropGalleryCache[cacheKey] = [];
+      }
+    );
   }
 
   function setTrailerPill(text) {
@@ -2681,9 +2794,12 @@
     var type = event.data.type;
     var data = event.data.data || {};
 
-    if (type === 'stateChange') {
+    if (type === 'ready') {
+      lastTrailerDiag = 'Мост готов, запуск видео...';
+    } else if (type === 'stateChange') {
       if (data.state === 1) {
         trailerVideoPlaying = true;
+        lastTrailerDiag = 'YouTube играет внутри приложения (state:1)';
         if (trailerFallbackTimer) {
           clearTimeout(trailerFallbackTimer);
           trailerFallbackTimer = null;
@@ -2705,17 +2821,20 @@
         if (trailerCinemaActive) {
           exitTrailerCinemaMode(true);
         }
+      } else {
+        lastTrailerDiag = 'YouTube состояние: ' + data.state;
       }
     } else if (type === 'time') {
       if (trailerVideoPlaying && data.duration > 0) {
         setTrailerProgress((data.currentTime / data.duration) * 100);
       }
     } else if (type === 'error') {
+      lastTrailerDiag = 'YouTube ошибка ' + (data.error || '?') + ' → кадры из фильма';
       removeTrailerIframe();
-      setTrailerPill('Кадр из фильма');
+      setTrailerPill('Кадры из фильма');
       if (trailerCinemaActive) {
         var h = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-cinema-hint');
-        if (h) h.textContent = 'Кадр из фильма. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
+        if (h) h.textContent = 'Кадры из фильма. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
       }
     }
   }
@@ -2727,6 +2846,7 @@
 
     removeTrailerIframe();
     trailerBridgeId = 'atv_tr_' + sessionId + '_' + Math.random().toString(36).slice(2, 7);
+    lastTrailerDiag = 'Загрузка youtube-nocookie (' + videoKey + ')';
 
     var bridgeUrl =
       BASE_URL +
@@ -2738,9 +2858,7 @@
     var iframe = document.createElement('iframe');
     iframe.className = 'atv-tr-frame';
     iframe.setAttribute('frameborder', '0');
-    // Строгий sandbox без allow-top-navigation и allow-popups — остаёмся строго внутри Luxo без выхода в приложение YouTube
-    iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
-    iframe.setAttribute('allow', 'autoplay; encrypted-media');
+    iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
     iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
     iframe.src = bridgeUrl;
     iframe.onload = function () {
@@ -2756,8 +2874,9 @@
       trailerFallbackTimer = null;
       if (sessionId !== trailerSessionSeq) return;
       if (!trailerVideoPlaying) {
+        lastTrailerDiag = 'Таймаут YouTube (6,5 с) → кадры из фильма';
         removeTrailerIframe();
-        setTrailerPill('Кадр из фильма');
+        setTrailerPill('Кадры из фильма');
       }
     }, 6500);
   }
@@ -2824,7 +2943,7 @@
       if (hintEl) hintEl.textContent = 'Звук включён. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
       postTrailerCmd('unMuteFade', { target: 80, duration: 2400 });
     } else {
-      if (hintEl) hintEl.textContent = 'Кадр из фильма. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
+      if (hintEl) hintEl.textContent = 'Кадры из фильма. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
       var startedAt = Date.now();
       setTrailerProgress(4);
       if (trailerStillProgressTimer) clearInterval(trailerStillProgressTimer);
@@ -2834,7 +2953,7 @@
           trailerStillProgressTimer = null;
           return;
         }
-        var pct = Math.min(100, 4 + ((Date.now() - startedAt) / 20000) * 96);
+        var pct = Math.min(100, 4 + ((Date.now() - startedAt) / 22000) * 96);
         setTrailerProgress(pct);
       }, 250);
     }
@@ -2874,26 +2993,20 @@
     trailerActiveData = data;
 
     var dom = ensureTrailerDom();
-    var bdImg = dom.stage.querySelector('.atv-tr-backdrop');
     var mediaType = (data.media_type === 'tv' || data.first_air_date || data.original_name || data.name) && !data.title ? 'tv' : 'movie';
     var cachedDet = data.id ? cardDetailsCache[mediaType + ':' + data.id] : null;
-    var bdPath = (cachedDet && cachedDet.backdrop_path) || data.backdrop_path || data.poster_path || '';
+    var bdPath = (cachedDet && cachedDet.backdrop_path) || data.backdrop_path || '';
+    var posterPath = data.poster_path || '';
+    var cardImgNode = cardEl.querySelector('.card__img');
+    var cardImgSrc = (cardImgNode && cardImgNode.src && cardImgNode.src.indexOf('img_load') === -1 && cardImgNode.src.indexOf('img_broken') === -1)
+      ? cardImgNode.src
+      : '';
 
-    if (bdImg) {
-      bdImg.classList.remove('is-loaded');
-      if (bdPath) {
-        var bdUrl = getImgUrl(bdPath, 'w1280');
-        bdImg.onload = function () {
-          if (sessionId === trailerSessionSeq) bdImg.classList.add('is-loaded');
-        };
-        bdImg.onerror = function () {
-          bdImg.classList.remove('is-loaded');
-        };
-        bdImg.src = bdUrl;
-      } else {
-        bdImg.removeAttribute('src');
-      }
-    }
+    var primaryBg = bdPath ? getImgUrl(bdPath, 'w1280') : (posterPath ? getImgUrl(posterPath, 'w780') : cardImgSrc);
+    var fallbackBg = cardImgSrc || (posterPath ? getImgUrl(posterPath, 'w780') : '');
+
+    showTrailerBackdrop(primaryBg, fallbackBg, sessionId);
+    startBackdropSlideshow(data, primaryBg, fallbackBg, sessionId);
 
     setTrailerProgress(0);
     dom.stage.classList.add('is-active');
@@ -2905,11 +3018,13 @@
         if (videoKey) {
           mountTrailerIframe(videoKey, sessionId);
         } else {
-          setTrailerPill('Кадр из фильма');
+          lastTrailerDiag = 'Нет YouTube-трейлера в TMDB → кадры';
+          setTrailerPill('Кадры из фильма');
         }
       });
     } else {
-      setTrailerPill('Кадр из фильма');
+      lastTrailerDiag = 'Режим «Только кадры из фильма»';
+      setTrailerPill('Кадры из фильма');
     }
 
     var soundDelay = getTrailerSoundDelayMs();
@@ -2935,6 +3050,10 @@
       clearInterval(trailerStillProgressTimer);
       trailerStillProgressTimer = null;
     }
+    if (trailerSlideTimer) {
+      clearInterval(trailerSlideTimer);
+      trailerSlideTimer = null;
+    }
     var wasCinema = trailerCinemaActive;
     var prevCtrl = trailerPrevController || 'content';
     trailerCinemaActive = false;
@@ -2948,8 +3067,10 @@
     var stage = document.getElementById(TRAILER_STAGE_ID);
     if (stage) {
       stage.classList.remove('is-active');
-      var bd = stage.querySelector('.atv-tr-backdrop');
-      if (bd) bd.classList.remove('is-loaded');
+      var bds = stage.querySelectorAll('.atv-tr-backdrop');
+      for (var i = 0; i < bds.length; i++) {
+        bds[i].classList.remove('is-loaded');
+      }
     }
 
     if (wasCinema && restoreController && window.Lampa && Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
@@ -3032,6 +3153,7 @@
         '<div class="atv-d-meta">Платформа: <b>' + escHtml(platform) + '</b> | Lampa: <b>' + escHtml(appVer) + '</b> | Окно: <b>' + window.innerWidth + 'x' + window.innerHeight + '</b></div>' +
         '<div class="atv-d-list">' +
           '<div class="atv-d-row"><div class="atv-d-label">Трейлеры на фоне</div><div class="atv-d-val">' + (isTrailersEnabled() ? diagBadge('ok', 'Включены (' + getParam('ui_trailer_delay', '1.5') + ' с → кино-режим)') : diagBadge('warn', 'Выключены в настройках')) + '</div></div>' +
+          '<div class="atv-d-row"><div class="atv-d-label">Статус трейлера</div><div class="atv-d-val">' + escHtml(lastTrailerDiag) + '</div></div>' +
           '<div class="atv-d-row"><div class="atv-d-label">Раскрытие карточек</div><div class="atv-d-val">' + (isCardExpandEnabled() ? diagBadge('ok', 'Включено (белая обводка → 0,3 с раскрытие)') : diagBadge('warn', 'Выключено в настройках')) + '</div></div>' +
           '<div class="atv-d-row"><div class="atv-d-label">IPTV в меню</div><div class="atv-d-val">' + (iptvEl ? diagBadge('ok', 'Найден пункт: ' + (iptvEl.text() || '').trim()) : diagBadge('warn', 'Пункт IPTV в меню не найден (откроется экран TV)')) + '</div></div>' +
           '<div class="atv-d-row"><div class="atv-d-label">Новогодний режим</div><div class="atv-d-val">' + (isNewYearActive() ? diagBadge('ok', 'Активен (снег + мелодия на новогодних фильмах)') : diagBadge('warn', 'Выключен или вне сезона')) + '</div></div>' +
