@@ -1,19 +1,17 @@
-// Lampa Apple TV UI — Версия 11 (трейлер без sandbox + живые кадры из фильма без чёрного экрана)
+// Lampa Apple TV UI — Версия 12 (отдельная кнопка «Трейлер» в карточке фильма, без фонового автозапуска)
 (function () {
   'use strict';
 
-  if (window.atv_ui_v11_loaded) return;
-  window.atv_ui_v11_loaded = true;
+  if (window.atv_ui_v12_loaded) return;
+  window.atv_ui_v12_loaded = true;
 
-  var PLUGIN_VERSION = '11';
+  var PLUGIN_VERSION = '12';
   var THEME_STYLE_ID = 'atv-ui-style';
   var DIAG_STYLE_ID = 'atv-diag-style';
   var TOPBAR_CLASS = 'atv-head-bar';
   var SETTING_COMP = 'ui_new';
   var SNOW_AMBIENT_ID = 'atv-snow-ambient';
   var HOLIDAY_BURST_ID = 'atv-holiday-burst';
-  var TRAILER_STAGE_ID = 'atv-trailer-stage';
-  var TRAILER_PILL_ID = 'atv-trailer-pill';
   var FALLBACK_TMDB_KEY = '4ef0d7355d9ffb5151e987764708ce96';
 
   var SCRIPT_SRC = (document.currentScript && document.currentScript.src) || '';
@@ -109,24 +107,6 @@
   var CARD_EXPAND_DELAY = 300;
   var CARD_FAST_SCROLL_DELAY = 380;
 
-  var TRAILER_DELAY_VALUES = {
-    '1.5': '1,5 секунды',
-    '2': '2 секунды',
-    '3': '3 секунды'
-  };
-
-  var TRAILER_SOUND_VALUES = {
-    '5': 'Через 5 секунд',
-    '6': 'Через 6 секунд',
-    '7': 'Через 7 секунд',
-    'off': 'Не скрывать карточки'
-  };
-
-  var TRAILER_SOURCE_VALUES = {
-    video: 'Видео-трейлер (внутри приложения)',
-    backdrop: 'Только кадры из фильма (без YouTube)'
-  };
-
   var clockTimer = null;
   var weatherTimer = null;
   var lastWeatherCity = '';
@@ -147,22 +127,6 @@
   var cardDetailsCache = {};
   var cardDetailsPending = {};
   var trailerCache = {};
-  var trailerStartTimer = null;
-  var trailerCinemaTimer = null;
-  var trailerFallbackTimer = null;
-  var trailerStillProgressTimer = null;
-  var trailerActiveCardEl = null;
-  var trailerActiveData = null;
-  var trailerCinemaActive = false;
-  var trailerPrevController = 'content';
-  var trailerBridgeId = '';
-  var trailerFrameWindow = null;
-  var trailerVideoPlaying = false;
-  var trailerSessionSeq = 0;
-  var backdropGalleryCache = {};
-  var trailerSlideTimer = null;
-  var trailerActiveLayer = 0;
-  var lastTrailerDiag = 'Ожидание запуска';
 
   function safe(fn, fallback) {
     try {
@@ -894,81 +858,21 @@
         'color:#ffd27d;font-weight:700;font-size:0.92em' +
       '}' +
 
-      // === ЭТАП 3: ТРЕЙЛЕР НА ФОНЕ (1,5 С) И МЯГКИЙ ПОЛНОЭКРАННЫЙ КИНО-РЕЖИМ (5–7 С) ===
-      '#' + TRAILER_STAGE_ID + '{' +
-        'position:fixed;top:0;left:0;right:0;bottom:0;z-index:1;pointer-events:none;' +
-        'opacity:0;overflow:hidden;background:rgba(9,13,24,0.38);transition:opacity 1.1s cubic-bezier(0.22,1,0.36,1)' +
+      // === ЭТАП 3: ОТДЕЛЬНАЯ КНОПКА «ТРЕЙЛЕР» В КАРТОЧКЕ ФИЛЬМА (ЖИДКОЕ СТЕКЛО) ===
+      'html body.atv-theme-on .full-start__button.atv-btn-trailer{' +
+        'background:' + lgSurface + '!important;' +
+        blurCss +
+        'border:1px solid rgba(220,236,255,' + lgBorderA + ')!important;' +
+        'box-shadow:' + lgShadow + ';' +
+        'color:#ffffff!important;' +
+        'transition:background .16s ease,color .16s ease,border-color .16s ease,box-shadow .16s ease' +
       '}' +
-      '#' + TRAILER_STAGE_ID + '.is-active{opacity:1}' +
-      '.atv-tr-backdrop{' +
-        'position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;object-position:center 22%;' +
-        'opacity:0;transition:opacity 1.25s ease-in-out;pointer-events:none;display:block;will-change:transform,opacity' +
+      'html body.atv-theme-on .full-start__button.atv-btn-trailer.focus,' +
+      'html body.atv-theme-on .full-start__button.atv-btn-trailer.hover{' +
+        'background:#ffffff!important;color:#090e1a!important;border-color:#ffffff!important;' +
+        'box-shadow:0 0 0 3px #ffb547,0 10px 26px rgba(6,10,22,0.45)!important' +
       '}' +
-      '.atv-tr-backdrop.is-loaded{opacity:1;animation:atv-tr-kenburns 26s ease-out forwards}' +
-      '@keyframes atv-tr-kenburns{0%{transform:scale(1)}100%{transform:scale(1.07)}}' +
-      '.atv-tr-frame{' +
-        'position:absolute;top:0;left:0;width:100%;height:100%;border:0;opacity:0;' +
-        'transition:opacity 1.2s ease-in-out;pointer-events:none;z-index:2;display:block' +
-      '}' +
-      '.atv-tr-frame.is-playing{opacity:1}' +
-      '.atv-tr-vignette{' +
-        'position:absolute;top:0;left:0;right:0;bottom:0;z-index:3;pointer-events:none;' +
-        'background:linear-gradient(180deg,rgba(10,16,30,0.68) 0%,rgba(10,16,30,0.34) 38%,rgba(10,16,30,0.72) 78%,rgba(10,16,30,0.92) 100%);' +
-        'transition:opacity 1.45s cubic-bezier(0.22,1,0.36,1)' +
-      '}' +
-      '.atv-tr-cinema-vignette{' +
-        'position:absolute;top:0;left:0;right:0;bottom:0;z-index:3;pointer-events:none;opacity:0;' +
-        'background:linear-gradient(180deg,rgba(8,12,22,0.16) 0%,rgba(8,12,22,0.03) 48%,rgba(8,12,22,0.56) 80%,rgba(8,12,22,0.88) 100%);' +
-        'transition:opacity 1.45s cubic-bezier(0.22,1,0.36,1)' +
-      '}' +
-      '#' + TRAILER_PILL_ID + '{' +
-        'position:fixed;top:5.0em;right:2.4em;z-index:13;padding:0.44em 1.08em;border-radius:999px;pointer-events:none;' +
-        'opacity:0;transform:translateY(-6px);transition:opacity .7s ease,transform .7s ease;' +
-        'background:linear-gradient(145deg,rgba(255,255,255,0.18),rgba(20,34,62,0.62));' +
-        '-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);' +
-        'border:1px solid rgba(215,232,255,0.28);color:rgba(242,248,255,0.95);' +
-        'font-size:0.94em;font-weight:600;box-shadow:0 8px 24px rgba(6,10,22,0.36);' +
-        'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",Arial,sans-serif' +
-      '}' +
-      '#' + TRAILER_PILL_ID + '.is-visible{opacity:1;transform:translateY(0)}' +
-      '.atv-tr-cinema-bar{' +
-        'position:absolute;left:3.2em;right:3.2em;bottom:2.8em;z-index:4;pointer-events:none;' +
-        'opacity:0;transform:translateY(18px);' +
-        'transition:opacity 1.15s cubic-bezier(0.22,1,0.36,1) .25s,transform 1.15s cubic-bezier(0.22,1,0.36,1) .25s;' +
-        'font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","Helvetica Neue",Arial,sans-serif' +
-      '}' +
-      '.atv-tr-cinema-title{' +
-        'font-size:2.55em;font-weight:800;color:#ffffff;margin:0 0 0.45em 0;letter-spacing:-0.01em;' +
-        'text-shadow:0 4px 20px rgba(0,0,0,0.68)' +
-      '}' +
-      '.atv-tr-progress{' +
-        'width:100%;height:5px;border-radius:999px;background:rgba(255,255,255,0.24);overflow:hidden;margin-bottom:0.85em' +
-      '}' +
-      '.atv-tr-progress-fill{' +
-        'width:0%;height:100%;border-radius:999px;background:#ffb547;transition:width .35s linear' +
-      '}' +
-      '.atv-tr-cinema-hint{' +
-        'font-size:1.08em;font-weight:500;color:rgba(232,240,255,0.88);text-shadow:0 2px 10px rgba(0,0,0,0.68)' +
-      '}' +
-      'body .head,body .wrap,body #' + SNOW_AMBIENT_ID + '{' +
-        'transition:opacity 1.4s cubic-bezier(0.22,1,0.36,1),transform 1.4s cubic-bezier(0.22,1,0.36,1)' +
-      '}' +
-      'body.atv-trailer-cinema .head{' +
-        'opacity:0!important;transform:translateY(-10px);pointer-events:none!important' +
-      '}' +
-      'body.atv-trailer-cinema .wrap{' +
-        'opacity:0!important;transform:scale(0.988);pointer-events:none!important' +
-      '}' +
-      'body.atv-trailer-cinema #' + SNOW_AMBIENT_ID + ',' +
-      'body.atv-trailer-cinema #' + TRAILER_PILL_ID + '{' +
-        'opacity:0!important;pointer-events:none!important' +
-      '}' +
-      // Важно: z-index остаётся 1, чтобы .head и .wrap реально плавно растворялись поверх видео без резкого скачка
-      'body.atv-trailer-cinema #' + TRAILER_STAGE_ID + '{pointer-events:auto}' +
-      'body.atv-trailer-cinema .atv-tr-vignette{opacity:0}' +
-      'body.atv-trailer-cinema .atv-tr-cinema-vignette{opacity:1}' +
-      'body.atv-trailer-cinema .atv-tr-cinema-bar{opacity:1;transform:translateY(0)}' +
-      'body.player--open #' + TRAILER_STAGE_ID + ',body.player--open #' + TRAILER_PILL_ID + '{display:none!important}';
+      '.full-start__button.atv-btn-trailer svg{width:1.45em;height:1.45em;flex-shrink:0}';
 
     return css;
   }
@@ -979,7 +883,6 @@
       var themeOn = designOn && isOn('ui_theme_on', true);
       var topbarOn = designOn && isOn('ui_topbar_on', true);
       var cardExpandOn = designOn && isOn('ui_card_expand', true);
-      var trailersOn = designOn && isOn('ui_trailers_on', true);
       var rawGlass = (typeof overrideGlass !== 'undefined' && overrideGlass !== null && overrideGlass !== '')
         ? overrideGlass
         : getParam('ui_glass', '50');
@@ -990,9 +893,6 @@
       $('body').toggleClass('atv-card-expand-on', cardExpandOn);
       if (!cardExpandOn && typeof collapseExpandedCard === 'function') {
         collapseExpandedCard();
-      }
-      if (!trailersOn && typeof stopBackgroundTrailer === 'function') {
-        stopBackgroundTrailer(false);
       }
 
       $('#' + THEME_STYLE_ID).remove();
@@ -2479,16 +2379,13 @@
 
       // Capture-фаза перехватывает не-всплывающие Utils.trigger(target, 'hover:focus') в Lampa 3.x
       document.addEventListener('hover:focus', function (e) {
-        if (trailerCinemaActive) return;
         var target = e && e.target;
         var card = target && target.closest ? target.closest('.card') : null;
         if (card && isExpandableCardEl(card)) {
           scheduleCardExpand(card);
-          scheduleBackgroundTrailer(card);
         } else {
           focusedCardEl = null;
           collapseExpandedCard();
-          stopBackgroundTrailer(false);
         }
       }, true);
 
@@ -2498,598 +2395,186 @@
       );
       if (!onAppleTv) {
         document.addEventListener('mouseover', function (e) {
-          if (trailerCinemaActive) return;
           var target = e && e.target;
           var card = target && target.closest ? target.closest('.card') : null;
           if (card && card !== focusedCardEl && isExpandableCardEl(card) && card.classList.contains('hover')) {
             scheduleCardExpand(card);
-            scheduleBackgroundTrailer(card);
           }
         }, true);
       }
-
-      window.addEventListener('message', onTrailerBridgeMessage, false);
     });
   }
 
   // =========================================================================
-  // 7.6. STAGE 3: BACKGROUND TRAILER (1.5s) & FULLSCREEN CINEMA MODE (5-6s)
+  // 7.6. STAGE 3: DEDICATED «ТРЕЙЛЕР» BUTTON IN MOVIE / TV CARD (FULL)
   // =========================================================================
 
-  function isTrailersEnabled() {
-    return isOn('ui_enabled', true) && isOn('ui_trailers_on', true) && !playerActive;
+  function isTrailerButtonEnabled() {
+    return isOn('ui_enabled', true) && isOn('ui_trailers_on', true);
   }
 
-  function getTrailerDelayMs() {
-    var raw = parseFloat(getParam('ui_trailer_delay', '1.5'));
-    if (isNaN(raw) || raw < 0.5 || raw > 10) return 1500;
-    return Math.round(raw * 1000);
-  }
-
-  function getTrailerSoundDelayMs() {
-    var raw = String(getParam('ui_trailer_sound_delay', '6'));
-    if (raw === 'off') return 0;
-    var sec = parseFloat(raw);
-    if (isNaN(sec) || sec < 2 || sec > 20) return 6000;
-    return Math.round(sec * 1000);
-  }
-
-  function isTrailerVideoMode() {
-    return String(getParam('ui_trailer_source', 'video')) !== 'backdrop';
-  }
-
-  function pickBestYoutubeTrailer(results) {
-    if (!Array.isArray(results) || !results.length) return '';
-    var best = null;
-    var bestScore = -1;
+  function mapTmdbVideosToItems(results, langTag) {
+    var out = [];
+    if (!Array.isArray(results)) return out;
     for (var i = 0; i < results.length; i++) {
       var v = results[i];
       if (!v || !v.key) continue;
       if (v.site && String(v.site).toLowerCase() !== 'youtube') continue;
       var type = String(v.type || '').toLowerCase();
-      var lang = String(v.iso_639_1 || '').toLowerCase();
-      var score = 0;
-      if (type === 'trailer') score += 40;
-      else if (type === 'teaser') score += 25;
-      else if (type === 'clip') score += 10;
-      else score += 5;
-      if (lang === 'ru') score += 30;
-      else if (lang === 'en') score += 15;
-      if (v.official) score += 10;
-      if (score > bestScore) {
-        bestScore = score;
-        best = v.key;
-      }
+      var score = (type === 'trailer' ? 40 : (type === 'teaser' ? 25 : 10)) + (v.official ? 10 : 0) + (langTag === 'ru' ? 30 : 0);
+      out.push({
+        title: String(v.name || 'Трейлер').slice(0, 60),
+        subtitle: (v.official ? 'Официальный' : 'Трейлер') + (langTag === 'ru' ? ' • RU' : ' • EN'),
+        id: v.key,
+        url: 'https://www.youtube.com/watch?v=' + v.key,
+        youtube: true,
+        icon: '<img class="size-youtube" src="https://img.youtube.com/vi/' + v.key + '/default.jpg" />',
+        template: 'selectbox_icon',
+        thumbnail: 'https://img.youtube.com/vi/' + v.key + '/default.jpg',
+        _score: score
+      });
     }
-    return best || '';
+    return out;
   }
 
-  function fetchTrailerKey(data, cb) {
-    if (!data || !data.id) {
-      if (cb) cb('');
+  function fetchAllYoutubeTrailers(movie, methodHint, cb) {
+    if (!movie || !movie.id) {
+      if (cb) cb([]);
       return;
     }
-    var mediaType = (data.media_type === 'tv' || data.first_air_date || data.original_name || data.name) && !data.title ? 'tv' : 'movie';
-    var cacheKey = mediaType + ':' + data.id;
+    var mediaType = methodHint === 'tv' || ((movie.media_type === 'tv' || movie.first_air_date || movie.original_name || movie.name) && !movie.title) ? 'tv' : 'movie';
+    var cacheKey = mediaType + ':' + movie.id;
     if (Object.prototype.hasOwnProperty.call(trailerCache, cacheKey)) {
       if (cb) cb(trailerCache[cacheKey]);
       return;
     }
 
-    // Сначала ищем русский трейлер, если нет — английский
     tmdbGet(
-      mediaType + '/' + encodeURIComponent(data.id) + '/videos?language=ru-RU',
+      mediaType + '/' + encodeURIComponent(movie.id) + '/videos?language=ru-RU',
       function (resRu) {
-        var keyRu = pickBestYoutubeTrailer(resRu && resRu.results);
-        if (keyRu) {
-          trailerCache[cacheKey] = keyRu;
-          if (cb) cb(keyRu);
-          return;
-        }
+        var ruItems = mapTmdbVideosToItems(resRu && resRu.results, 'ru');
         tmdbGet(
-          mediaType + '/' + encodeURIComponent(data.id) + '/videos?language=en-US',
+          mediaType + '/' + encodeURIComponent(movie.id) + '/videos?language=en-US',
           function (resEn) {
-            var keyEn = pickBestYoutubeTrailer(resEn && resEn.results);
-            trailerCache[cacheKey] = keyEn || '';
-            if (cb) cb(trailerCache[cacheKey]);
+            var enItems = mapTmdbVideosToItems(resEn && resEn.results, 'en');
+            var seen = {};
+            var all = [];
+            var combined = ruItems.concat(enItems);
+            combined.sort(function (a, b) { return b._score - a._score; });
+            for (var i = 0; i < combined.length; i++) {
+              if (!seen[combined[i].id]) {
+                seen[combined[i].id] = true;
+                all.push(combined[i]);
+              }
+            }
+            trailerCache[cacheKey] = all;
+            if (cb) cb(all);
           },
           function () {
-            trailerCache[cacheKey] = '';
-            if (cb) cb('');
+            ruItems.sort(function (a, b) { return b._score - a._score; });
+            trailerCache[cacheKey] = ruItems;
+            if (cb) cb(ruItems);
           }
         );
       },
       function () {
-        if (cb) cb('');
+        if (cb) cb([]);
       }
     );
   }
 
-  function ensureTrailerDom() {
-    var stage = document.getElementById(TRAILER_STAGE_ID);
-    if (!stage) {
-      stage = document.createElement('div');
-      stage.id = TRAILER_STAGE_ID;
-      stage.innerHTML =
-        '<img class="atv-tr-backdrop atv-tr-backdrop-a" alt="" />' +
-        '<img class="atv-tr-backdrop atv-tr-backdrop-b" alt="" />' +
-        '<div class="atv-tr-frame-slot"></div>' +
-        '<div class="atv-tr-vignette"></div>' +
-        '<div class="atv-tr-cinema-vignette"></div>' +
-        '<div class="atv-tr-cinema-bar">' +
-          '<div class="atv-tr-cinema-title"></div>' +
-          '<div class="atv-tr-progress"><div class="atv-tr-progress-fill"></div></div>' +
-          '<div class="atv-tr-cinema-hint"></div>' +
-        '</div>';
-      stage.addEventListener('click', function () {
-        if (trailerCinemaActive) exitTrailerCinemaMode(true);
-      });
-      document.body.appendChild(stage);
-    }
-    var pill = document.getElementById(TRAILER_PILL_ID);
-    if (!pill) {
-      pill = document.createElement('div');
-      pill.id = TRAILER_PILL_ID;
-      document.body.appendChild(pill);
-    }
-    return { stage: stage, pill: pill };
-  }
-
-  function showTrailerBackdrop(primaryUrl, fallbackUrl, sessionId) {
-    var stage = document.getElementById(TRAILER_STAGE_ID);
-    if (!stage || sessionId !== trailerSessionSeq) return;
-    var layers = [
-      stage.querySelector('.atv-tr-backdrop-a'),
-      stage.querySelector('.atv-tr-backdrop-b')
-    ];
-    if (!layers[0] || !layers[1]) return;
-
-    var nextIdx = trailerActiveLayer === 0 ? 1 : 0;
-    var nextImg = layers[nextIdx];
-    var prevImg = layers[trailerActiveLayer];
-
-    function reveal() {
-      if (sessionId !== trailerSessionSeq) return;
-      nextImg.style.zIndex = '1';
-      prevImg.style.zIndex = '0';
-      nextImg.classList.add('is-loaded');
-      trailerActiveLayer = nextIdx;
-      setTimeout(function () {
-        if (sessionId === trailerSessionSeq && prevImg !== nextImg) {
-          prevImg.classList.remove('is-loaded');
-        }
-      }, 220);
-    }
-
-    function loadUrl(url, nextFallback) {
-      if (!url) {
-        if (nextFallback) loadUrl(nextFallback, '');
+  function openMovieTrailerFlow(render, movie, methodHint) {
+    safe(function () {
+      // 1. Если в карточке Lampa уже есть штатный .view--trailer (с привязанным нативным плеером) — используем его
+      var stockBtn = render ? render.find('.buttons--container .view--trailer').first() : null;
+      if (stockBtn && stockBtn.length) {
+        stockBtn.trigger('hover:enter');
         return;
       }
-      nextImg.onload = null;
-      nextImg.onerror = null;
-      nextImg.classList.remove('is-loaded');
-      if (nextImg.getAttribute('data-atv-url') === url && nextImg.complete && nextImg.naturalWidth > 0) {
-        reveal();
-        return;
-      }
-      nextImg.onload = function () { reveal(); };
-      nextImg.onerror = function () {
-        if (nextFallback && nextFallback !== url) {
-          loadUrl(nextFallback, '');
-        }
-      };
-      nextImg.setAttribute('data-atv-url', url);
-      nextImg.src = url;
-      if (nextImg.complete && nextImg.naturalWidth > 0) {
-        reveal();
-      }
-    }
 
-    loadUrl(primaryUrl, fallbackUrl);
-  }
-
-  function startBackdropSlideshow(data, initialUrl, cardFallbackUrl, sessionId) {
-    if (trailerSlideTimer) {
-      clearInterval(trailerSlideTimer);
-      trailerSlideTimer = null;
-    }
-    if (!data || !data.id) return;
-    var mediaType = (data.media_type === 'tv' || data.first_air_date || data.original_name || data.name) && !data.title ? 'tv' : 'movie';
-    var cacheKey = mediaType + ':' + data.id;
-
-    function runSlides(paths) {
-      if (sessionId !== trailerSessionSeq || !paths || paths.length < 2) return;
-      var urls = [];
-      for (var i = 0; i < paths.length; i++) {
-        var u = getImgUrl(paths[i], 'w1280');
-        if (u && urls.indexOf(u) === -1) urls.push(u);
-      }
-      if (urls.length < 2) return;
-      var slideIdx = (initialUrl && urls[0] === initialUrl) ? 1 : 0;
-      if (trailerSlideTimer) clearInterval(trailerSlideTimer);
-      trailerSlideTimer = setInterval(function () {
-        if (sessionId !== trailerSessionSeq) {
-          clearInterval(trailerSlideTimer);
-          trailerSlideTimer = null;
+      // 2. Иначе подгружаем трейлеры напрямую из TMDB (RU + EN) и открываем в штатном плеере Lampa
+      if (window.Lampa && Lampa.Noty) Lampa.Noty.show('Поиск трейлера...');
+      fetchAllYoutubeTrailers(movie, methodHint, function (items) {
+        if (!items || !items.length) {
+          if (window.Lampa && Lampa.Noty) Lampa.Noty.show('Трейлер не найден');
           return;
         }
-        if (trailerVideoPlaying) return;
-        var nextUrl = urls[slideIdx % urls.length];
-        slideIdx++;
-        showTrailerBackdrop(nextUrl, cardFallbackUrl, sessionId);
-      }, 5500);
-    }
-
-    if (Object.prototype.hasOwnProperty.call(backdropGalleryCache, cacheKey)) {
-      runSlides(backdropGalleryCache[cacheKey]);
-      return;
-    }
-
-    tmdbGet(
-      mediaType + '/' + encodeURIComponent(data.id) + '/images?include_image_language=null,en,ru',
-      function (res) {
-        var list = (res && Array.isArray(res.backdrops)) ? res.backdrops : [];
-        var paths = [];
-        for (var i = 0; i < list.length && paths.length < 5; i++) {
-          if (list[i] && list[i].file_path) paths.push(list[i].file_path);
-        }
-        backdropGalleryCache[cacheKey] = paths;
-        runSlides(paths);
-      },
-      function () {
-        backdropGalleryCache[cacheKey] = [];
-      }
-    );
-  }
-
-  function setTrailerPill(text) {
-    var pill = document.getElementById(TRAILER_PILL_ID);
-    if (!pill) return;
-    if (text) {
-      pill.textContent = text;
-      pill.classList.add('is-visible');
-    } else {
-      pill.classList.remove('is-visible');
-    }
-  }
-
-  function setTrailerProgress(pct) {
-    var fill = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-progress-fill');
-    if (fill) {
-      var clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-      fill.style.width = clamped.toFixed(1) + '%';
-    }
-  }
-
-  function postTrailerCmd(type, data) {
-    safe(function () {
-      if (trailerFrameWindow && trailerBridgeId) {
-        trailerFrameWindow.postMessage({
-          bridgeId: trailerBridgeId,
-          type: type,
-          data: data || {}
-        }, '*');
-      }
-    });
-  }
-
-  function removeTrailerIframe() {
-    if (trailerFallbackTimer) {
-      clearTimeout(trailerFallbackTimer);
-      trailerFallbackTimer = null;
-    }
-    if (trailerFrameWindow && trailerBridgeId) {
-      postTrailerCmd('destroy');
-    }
-    trailerFrameWindow = null;
-    trailerBridgeId = '';
-    trailerVideoPlaying = false;
-    var slot = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-frame-slot');
-    if (slot) slot.innerHTML = '';
-  }
-
-  function onTrailerBridgeMessage(event) {
-    if (!event || !event.data || !trailerBridgeId || event.data.bridgeId !== trailerBridgeId) return;
-    var type = event.data.type;
-    var data = event.data.data || {};
-
-    if (type === 'ready') {
-      lastTrailerDiag = 'Мост готов, запуск видео...';
-    } else if (type === 'stateChange') {
-      if (data.state === 1) {
-        trailerVideoPlaying = true;
-        lastTrailerDiag = 'YouTube играет внутри приложения (state:1)';
-        if (trailerFallbackTimer) {
-          clearTimeout(trailerFallbackTimer);
-          trailerFallbackTimer = null;
-        }
-        var frame = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-frame');
-        if (frame) frame.classList.add('is-playing');
-        setTrailerPill('Идёт трейлер без звука');
-
-        if (trailerCinemaActive) {
-          postTrailerCmd('unMuteFade', { target: 80, duration: 2400 });
-          var hint = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-cinema-hint');
-          if (hint) hint.textContent = 'Звук включён. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
-          if (trailerStillProgressTimer) {
-            clearInterval(trailerStillProgressTimer);
-            trailerStillProgressTimer = null;
+        if (items.length === 1 || !(window.Lampa && Lampa.Select && typeof Lampa.Select.show === 'function')) {
+          if (window.Lampa && Lampa.Player && typeof Lampa.Player.play === 'function') {
+            Lampa.Player.play(items[0]);
+            if (typeof Lampa.Player.playlist === 'function') Lampa.Player.playlist(items);
           }
-        }
-      } else if (data.state === 0) {
-        if (trailerCinemaActive) {
-          exitTrailerCinemaMode(true);
-        }
-      } else {
-        lastTrailerDiag = 'YouTube состояние: ' + data.state;
-      }
-    } else if (type === 'time') {
-      if (trailerVideoPlaying && data.duration > 0) {
-        setTrailerProgress((data.currentTime / data.duration) * 100);
-      }
-    } else if (type === 'error') {
-      lastTrailerDiag = 'YouTube ошибка ' + (data.error || '?') + ' → кадры из фильма';
-      removeTrailerIframe();
-      setTrailerPill('Кадры из фильма');
-      if (trailerCinemaActive) {
-        var h = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-cinema-hint');
-        if (h) h.textContent = 'Кадры из фильма. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
-      }
-    }
-  }
-
-  function mountTrailerIframe(videoKey, sessionId) {
-    if (!videoKey || sessionId !== trailerSessionSeq) return;
-    var slot = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-frame-slot');
-    if (!slot) return;
-
-    removeTrailerIframe();
-    trailerBridgeId = 'atv_tr_' + sessionId + '_' + Math.random().toString(36).slice(2, 7);
-    lastTrailerDiag = 'Загрузка youtube-nocookie (' + videoKey + ')';
-
-    var bridgeUrl =
-      BASE_URL +
-      'trailer_bridge.html?v=' + encodeURIComponent(PLUGIN_VERSION) +
-      '&bridgeId=' + encodeURIComponent(trailerBridgeId) +
-      '&videoId=' + encodeURIComponent(videoKey) +
-      '&autoplay=1&mute=1&start=0';
-
-    var iframe = document.createElement('iframe');
-    iframe.className = 'atv-tr-frame';
-    iframe.setAttribute('frameborder', '0');
-    iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
-    iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-    iframe.src = bridgeUrl;
-    iframe.onload = function () {
-      if (sessionId !== trailerSessionSeq) return;
-      safe(function () {
-        trailerFrameWindow = iframe.contentWindow;
-      });
-    };
-
-    slot.appendChild(iframe);
-
-    trailerFallbackTimer = setTimeout(function () {
-      trailerFallbackTimer = null;
-      if (sessionId !== trailerSessionSeq) return;
-      if (!trailerVideoPlaying) {
-        lastTrailerDiag = 'Таймаут YouTube (6,5 с) → кадры из фильма';
-        removeTrailerIframe();
-        setTrailerPill('Кадры из фильма');
-      }
-    }, 6500);
-  }
-
-  function openCinemaMovie() {
-    var data = trailerActiveData;
-    var cardEl = trailerActiveCardEl;
-    stopBackgroundTrailer(false);
-
-    if (data && data.id && window.Lampa && Lampa.Activity && typeof Lampa.Activity.push === 'function') {
-      var method = (data.media_type === 'tv' || data.first_air_date || data.original_name || data.name) && !data.title ? 'tv' : 'movie';
-      Lampa.Activity.push({
-        url: '',
-        component: 'full',
-        id: data.id,
-        method: method,
-        card: data,
-        source: 'tmdb'
-      });
-      return;
-    }
-
-    if (cardEl && document.body.contains(cardEl)) {
-      safe(function () {
-        var ev = document.createEvent('Event');
-        ev.initEvent('hover:enter', false, true);
-        cardEl.dispatchEvent(ev);
-      });
-    }
-  }
-
-  function exitTrailerCinemaMode(restoreController) {
-    if (!trailerCinemaActive) return;
-    var prevCtrl = trailerPrevController || 'content';
-    stopBackgroundTrailer(false);
-    if (restoreController && window.Lampa && Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
-      safe(function () {
-        Lampa.Controller.toggle(prevCtrl);
-      });
-    }
-  }
-
-  function enterTrailerCinemaMode(sessionId) {
-    if (sessionId !== trailerSessionSeq) return;
-    if (!isTrailersEnabled() || !trailerActiveCardEl || !document.body.contains(trailerActiveCardEl)) return;
-    if (document.body.classList.contains('settings--open') || document.body.classList.contains('selectbox--open') || document.querySelector('.modal')) return;
-
-    trailerCinemaActive = true;
-    trailerPrevController = safe(function () {
-      var c = Lampa.Controller.enabled();
-      return (c && c.name && c.name !== 'atv_trailer_cinema') ? c.name : 'content';
-    }, 'content');
-
-    var title =
-      (trailerActiveData && (trailerActiveData.title || trailerActiveData.name || trailerActiveData.original_title || trailerActiveData.original_name)) ||
-      (trailerActiveCardEl.querySelector('.card__title') ? trailerActiveCardEl.querySelector('.card__title').textContent : '') ||
-      '';
-
-    var titleEl = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-cinema-title');
-    var hintEl = document.querySelector('#' + TRAILER_STAGE_ID + ' .atv-tr-cinema-hint');
-    if (titleEl) titleEl.textContent = String(title || '').trim();
-
-    if (trailerVideoPlaying) {
-      if (hintEl) hintEl.textContent = 'Звук включён. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
-      postTrailerCmd('unMuteFade', { target: 80, duration: 2400 });
-    } else {
-      if (hintEl) hintEl.textContent = 'Кадры из фильма. OK: смотреть фильм. Вниз или «Назад»: вернуть карточки';
-      var startedAt = Date.now();
-      setTrailerProgress(4);
-      if (trailerStillProgressTimer) clearInterval(trailerStillProgressTimer);
-      trailerStillProgressTimer = setInterval(function () {
-        if (!trailerCinemaActive || trailerVideoPlaying) {
-          clearInterval(trailerStillProgressTimer);
-          trailerStillProgressTimer = null;
           return;
         }
-        var pct = Math.min(100, 4 + ((Date.now() - startedAt) / 22000) * 96);
-        setTrailerProgress(pct);
-      }, 250);
-    }
-
-    $('body').addClass('atv-trailer-cinema');
-
-    safe(function () {
-      if (window.Lampa && Lampa.Controller && typeof Lampa.Controller.add === 'function') {
-        Lampa.Controller.add('atv_trailer_cinema', {
-          invisible: true,
-          toggle: function () {},
-          up: function () { exitTrailerCinemaMode(true); },
-          down: function () { exitTrailerCinemaMode(true); },
-          left: function () { exitTrailerCinemaMode(true); },
-          right: function () { exitTrailerCinemaMode(true); },
-          back: function () { exitTrailerCinemaMode(true); },
-          enter: function () { openCinemaMovie(); },
-          gone: function () {
-            if (trailerCinemaActive) stopBackgroundTrailer(false);
+        Lampa.Select.show({
+          title: 'Трейлеры',
+          items: items,
+          onSelect: function (chosen) {
+            if (window.Lampa && Lampa.Player && typeof Lampa.Player.play === 'function') {
+              Lampa.Player.play(chosen);
+              if (typeof Lampa.Player.playlist === 'function') Lampa.Player.playlist(items);
+            }
+          },
+          onBack: function () {
+            if (window.Lampa && Lampa.Controller) Lampa.Controller.toggle('content');
           }
         });
-        Lampa.Controller.toggle('atv_trailer_cinema');
-      }
+      });
     });
   }
 
-  function startBackgroundTrailer(cardEl, sessionId) {
-    if (sessionId !== trailerSessionSeq) return;
-    if (!isTrailersEnabled() || !cardEl || !document.body.contains(cardEl)) return;
-    if (!cardEl.classList.contains('focus') && !cardEl.classList.contains('hover')) return;
-    if (document.body.classList.contains('settings--open') || document.body.classList.contains('selectbox--open') || document.querySelector('.modal')) return;
+  function mountFullTrailerButton(e) {
+    safe(function () {
+      if (!isTrailerButtonEnabled()) return;
+      if (!e) return;
 
-    var data = extractCardData(cardEl);
-    if (!data) return;
-
-    trailerActiveCardEl = cardEl;
-    trailerActiveData = data;
-
-    var dom = ensureTrailerDom();
-    var mediaType = (data.media_type === 'tv' || data.first_air_date || data.original_name || data.name) && !data.title ? 'tv' : 'movie';
-    var cachedDet = data.id ? cardDetailsCache[mediaType + ':' + data.id] : null;
-    var bdPath = (cachedDet && cachedDet.backdrop_path) || data.backdrop_path || '';
-    var posterPath = data.poster_path || '';
-    var cardImgNode = cardEl.querySelector('.card__img');
-    var cardImgSrc = (cardImgNode && cardImgNode.src && cardImgNode.src.indexOf('img_load') === -1 && cardImgNode.src.indexOf('img_broken') === -1)
-      ? cardImgNode.src
-      : '';
-
-    var primaryBg = bdPath ? getImgUrl(bdPath, 'w1280') : (posterPath ? getImgUrl(posterPath, 'w780') : cardImgSrc);
-    var fallbackBg = cardImgSrc || (posterPath ? getImgUrl(posterPath, 'w780') : '');
-
-    showTrailerBackdrop(primaryBg, fallbackBg, sessionId);
-    startBackdropSlideshow(data, primaryBg, fallbackBg, sessionId);
-
-    setTrailerProgress(0);
-    dom.stage.classList.add('is-active');
-
-    if (isTrailerVideoMode()) {
-      setTrailerPill('Загрузка трейлера...');
-      fetchTrailerKey(data, function (videoKey) {
-        if (sessionId !== trailerSessionSeq) return;
-        if (videoKey) {
-          mountTrailerIframe(videoKey, sessionId);
-        } else {
-          lastTrailerDiag = 'Нет YouTube-трейлера в TMDB → кадры';
-          setTrailerPill('Кадры из фильма');
-        }
-      });
-    } else {
-      lastTrailerDiag = 'Режим «Только кадры из фильма»';
-      setTrailerPill('Кадры из фильма');
-    }
-
-    var soundDelay = getTrailerSoundDelayMs();
-    if (soundDelay > 0) {
-      trailerCinemaTimer = setTimeout(function () {
-        trailerCinemaTimer = null;
-        enterTrailerCinemaMode(sessionId);
-      }, soundDelay);
-    }
-  }
-
-  function stopBackgroundTrailer(restoreController) {
-    trailerSessionSeq++;
-    if (trailerStartTimer) {
-      clearTimeout(trailerStartTimer);
-      trailerStartTimer = null;
-    }
-    if (trailerCinemaTimer) {
-      clearTimeout(trailerCinemaTimer);
-      trailerCinemaTimer = null;
-    }
-    if (trailerStillProgressTimer) {
-      clearInterval(trailerStillProgressTimer);
-      trailerStillProgressTimer = null;
-    }
-    if (trailerSlideTimer) {
-      clearInterval(trailerSlideTimer);
-      trailerSlideTimer = null;
-    }
-    var wasCinema = trailerCinemaActive;
-    var prevCtrl = trailerPrevController || 'content';
-    trailerCinemaActive = false;
-    trailerActiveCardEl = null;
-    trailerActiveData = null;
-
-    removeTrailerIframe();
-    $('body').removeClass('atv-trailer-cinema');
-    setTrailerPill('');
-
-    var stage = document.getElementById(TRAILER_STAGE_ID);
-    if (stage) {
-      stage.classList.remove('is-active');
-      var bds = stage.querySelectorAll('.atv-tr-backdrop');
-      for (var i = 0; i < bds.length; i++) {
-        bds[i].classList.remove('is-loaded');
+      var render = null;
+      if (e.body && e.body.length) {
+        render = e.body;
+      } else if (e.object && e.object.activity && typeof e.object.activity.render === 'function') {
+        render = e.object.activity.render();
       }
-    }
+      if (!render || !render.length) return;
 
-    if (wasCinema && restoreController && window.Lampa && Lampa.Controller && typeof Lampa.Controller.toggle === 'function') {
-      safe(function () {
-        Lampa.Controller.toggle(prevCtrl);
+      var buttonsBox = render.find('.full-start-new__buttons').first();
+      if (!buttonsBox.length) buttonsBox = render.find('.full-start__buttons').first();
+      if (!buttonsBox.length) return;
+      if (buttonsBox.find('.atv-btn-trailer').length) return;
+
+      var movie = (e.data && e.data.movie) || (e.object && e.object.card) || null;
+      var methodHint = (e.object && e.object.method) || '';
+      var startComponent = e.link && e.link.items && e.link.items[0] ? e.link.items[0] : null;
+
+      var btn = $(
+        '<div class="full-start__button selector atv-btn-trailer" data-atv-trailer="1">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+            '<rect x="2.5" y="4.5" width="19" height="15" rx="3"></rect>' +
+            '<polygon points="10,8.5 16,12 10,15.5" fill="currentColor" stroke="none"></polygon>' +
+          '</svg>' +
+          '<span>Трейлер</span>' +
+        '</div>'
+      );
+
+      btn.on('hover:focus hover:hover hover:touch', function () {
+        if (startComponent) startComponent.last = btn[0];
       });
-    }
-  }
 
-  function scheduleBackgroundTrailer(cardEl) {
-    stopBackgroundTrailer(false);
-    if (!isTrailersEnabled() || !isExpandableCardEl(cardEl)) return;
-    var sessionId = trailerSessionSeq;
-    var delay = getTrailerDelayMs();
+      btn.on('hover:enter click', function () {
+        if (startComponent) startComponent.last = btn[0];
+        openMovieTrailerFlow(render, movie, methodHint);
+      });
 
-    trailerStartTimer = setTimeout(function () {
-      trailerStartTimer = null;
-      startBackgroundTrailer(cardEl, sessionId);
-    }, delay);
+      var playBtn = buttonsBox.find('.button--play').first();
+      if (playBtn.length) {
+        playBtn.after(btn);
+      } else {
+        buttonsBox.prepend(btn);
+      }
+
+      if (window.Lampa && Lampa.Controller && typeof Lampa.Controller.collectionAppend === 'function') {
+        Lampa.Controller.collectionAppend(btn);
+      }
+    });
   }
 
   function applyAll(overrideGlass) {
@@ -3149,11 +2634,10 @@
 
     var content = $(
       '<div class="atv-d-wrap">' +
-        '<div class="atv-d-banner">Новый интерфейс — Версия ' + PLUGIN_VERSION + ' (Этап 3: трейлеры на фоне + карточки)</div>' +
+        '<div class="atv-d-banner">Новый интерфейс — Версия ' + PLUGIN_VERSION + ' (Этап 3: кнопка «Трейлер» в карточке + карточки 0,3 с)</div>' +
         '<div class="atv-d-meta">Платформа: <b>' + escHtml(platform) + '</b> | Lampa: <b>' + escHtml(appVer) + '</b> | Окно: <b>' + window.innerWidth + 'x' + window.innerHeight + '</b></div>' +
         '<div class="atv-d-list">' +
-          '<div class="atv-d-row"><div class="atv-d-label">Трейлеры на фоне</div><div class="atv-d-val">' + (isTrailersEnabled() ? diagBadge('ok', 'Включены (' + getParam('ui_trailer_delay', '1.5') + ' с → кино-режим)') : diagBadge('warn', 'Выключены в настройках')) + '</div></div>' +
-          '<div class="atv-d-row"><div class="atv-d-label">Статус трейлера</div><div class="atv-d-val">' + escHtml(lastTrailerDiag) + '</div></div>' +
+          '<div class="atv-d-row"><div class="atv-d-label">Кнопка «Трейлер»</div><div class="atv-d-val">' + (isTrailerButtonEnabled() ? diagBadge('ok', 'Включена (отдельная кнопка в карточке фильма)') : diagBadge('warn', 'Выключена в настройках')) + '</div></div>' +
           '<div class="atv-d-row"><div class="atv-d-label">Раскрытие карточек</div><div class="atv-d-val">' + (isCardExpandEnabled() ? diagBadge('ok', 'Включено (белая обводка → 0,3 с раскрытие)') : diagBadge('warn', 'Выключено в настройках')) + '</div></div>' +
           '<div class="atv-d-row"><div class="atv-d-label">IPTV в меню</div><div class="atv-d-val">' + (iptvEl ? diagBadge('ok', 'Найден пункт: ' + (iptvEl.text() || '').trim()) : diagBadge('warn', 'Пункт IPTV в меню не найден (откроется экран TV)')) + '</div></div>' +
           '<div class="atv-d-row"><div class="atv-d-label">Новогодний режим</div><div class="atv-d-val">' + (isNewYearActive() ? diagBadge('ok', 'Активен (снег + мелодия на новогодних фильмах)') : diagBadge('warn', 'Выключен или вне сезона')) + '</div></div>' +
@@ -3238,13 +2722,10 @@
       addParam(
         'ui_trailers_on',
         'trigger',
-        'Трейлеры на фоне',
-        'Трейлер без звука за карточками, затем полный экран со звуком (или кадр из фильма)',
+        'Кнопка «Трейлер» в карточке',
+        'Отдельная кнопка запуска трейлера в карточке фильма рядом с «Смотреть»',
         true
       );
-      addParam('ui_trailer_source', 'select', 'Источник фона', '', 'video', TRAILER_SOURCE_VALUES);
-      addParam('ui_trailer_delay', 'select', 'Задержка перед трейлером', '', '1.5', TRAILER_DELAY_VALUES);
-      addParam('ui_trailer_sound_delay', 'select', 'Звук и полный экран', '', '6', TRAILER_SOUND_VALUES);
       addParam('ui_search_on', 'trigger', 'Новый экран поиска (жидкое стекло)', '', true);
 
       var cityValues = {};
@@ -3286,7 +2767,7 @@
         'ui_diag_open',
         'button',
         'Диагностика Luxo (Версия ' + PLUGIN_VERSION + ')',
-        'Проверка трейлеров, карточек, IPTV, поиска и новогоднего режима',
+        'Проверка кнопки трейлера, карточек, IPTV, поиска и новогоднего режима',
         undefined,
         undefined,
         function () { openDiagnosticModal(); }
@@ -3324,7 +2805,6 @@
           if (e && (e.type === 'start' || e.type === 'archive')) {
             overlayTab = '';
             collapseExpandedCard();
-            stopBackgroundTrailer(false);
             syncActiveTabFromActivity(e.object);
             if (e.component !== 'full') {
               clearHolidayBurst();
@@ -3334,6 +2814,9 @@
 
         Lampa.Listener.follow('full', function (e) {
           if (!e) return;
+          if (e.type === 'complite') {
+            mountFullTrailerButton(e);
+          }
           if (e.type === 'start' || e.type === 'complite') {
             var movie = (e.data && e.data.movie) || (e.object && e.object.card) || null;
             var methodHint = (e.object && e.object.method) || '';
@@ -3348,7 +2831,6 @@
         Lampa.Player.listener.follow('start', function () {
           playerActive = true;
           collapseExpandedCard();
-          stopBackgroundTrailer(false);
           clearHolidayBurst();
           $('#' + SNOW_AMBIENT_ID).remove();
         });
@@ -3366,7 +2848,6 @@
           if (name === 'head') {
             $('.' + TOPBAR_CLASS).addClass('atv-focused');
             collapseExpandedCard();
-            stopBackgroundTrailer(false);
           } else {
             $('.' + TOPBAR_CLASS).removeClass('atv-focused');
             if (
@@ -3378,7 +2859,6 @@
               name === 'search'
             ) {
               collapseExpandedCard();
-              stopBackgroundTrailer(false);
             }
           }
         });
@@ -3390,7 +2870,6 @@
         Lampa.Search.listener.follow('open', function () {
           overlayTab = 'search';
           collapseExpandedCard();
-          stopBackgroundTrailer(false);
           paintActiveTab();
         });
         Lampa.Search.listener.follow('close', function () {
@@ -3405,7 +2884,6 @@
         Lampa.Settings.listener.follow('open', function () {
           overlayTab = 'settings';
           collapseExpandedCard();
-          stopBackgroundTrailer(false);
           paintActiveTab();
         });
         Lampa.Settings.listener.follow('close', function () {
